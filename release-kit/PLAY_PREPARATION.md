@@ -1,20 +1,18 @@
-# Corpo Umano — pre-onboarding Play, non certificato
+# Corpo Umano — Release Kit burocratico Google Play
 
-Fonte: PDF Checklist burocratica App Factory 09/12/2026, sezioni 1–12. Sorgente `65c79df53209e727918d316bb2fa6b625a15c6fa`.
+PDF checklist App Factory 09/12/2026, sez. 1–12; sorgente `bbc26006a99c4a4c1c3190b5cd368cbdf878ba0a`. Il workflow `.github/workflows/build-apk.yml` invoca `flutter create --platforms=android --org com.riccardopinato --project-name edu_01 .`, generando l'application ID **`com.riccardopinato.edu_01`**; deve essere controllato nel Gradle e nel candidato firmato e mantenuto stabile.
 
-**STATO: NATIVE_SCAFFOLD_NOT_COMMITTED.** Flutter, pubspec 0.32.0+32, lib/ e test/, nessuna directory android/ nel main. Nessun `release-kit/manifest.json` v1 viene inventato in assenza di applicationId Android certo; `STAGING.json` è distinto dal Release Kit ufficiale.
+## Obblighi specifici
+- [ ] Contenuti anatomici, modelli e immagini: attribuzioni/licenze commerciali e controllo specialistico su accuratezza/differenze di specie/termini medici.
+- [ ] Non presentare l'atlante didattico come dispositivo medico, diagnosi, terapia o servizio clinico; valutare se le funzioni correnti rientrano nella dichiarazione Play Health apps.
+- [ ] Pubspec `0.32.0+32`, README cita ancora 0.18: far corrispondere release identity a quella davvero costruita.
+- [ ] Nessun Ads/Play Billing/autenticazione dichiarato nella baseline controllata; la presenza di modulo chiamato exam_pro non prova un acquisto integrato.
+- [ ] Binari asset da workflow: verificare licenze prima della distribuzione offline e tecniche di compressione/dimensione.
 
-## Verifiche specifiche
-- [ ] Contenuto anatomico/educativo: verificare fonti, licenze immagini 3D e accuratezza, evitando claim di diagnosi o consulenza sanitaria.
-- [ ] Conciliare versione README storica 0.18.0+18 con pubspec 0.32.0+32; dimostrare Android app ID e targetSdk del build finale.
-- [ ] App per studio del corpo: selezionare davvero pubblico/età e le dichiarazioni Health apps quando applicabili, non dedurle dalla categoria.
+## Requisiti standard
+- [ ] Developer/trader/merchant, fisco, contatto, categoria, prezzo e target audience approvati dall'owner.
+- [ ] Target API 36 secondo policy 2026, firma AAB/upload key, SHA artifact, merged manifest e librerie 16KB se native.
+- [ ] Privacy HTML HTTPS e accessibile in-app, Data Safety nel portale secondo SDK e trattamento dati REALI.
+- [ ] Listing vero, icon 512, feature 1024x500, screenshot Android reali, QA device, track Internal Testing, closed test se applicabile.
 
-## Standard obbligatorio per avanzare allo Store
-- [ ] Determinare package ID stabile, framework/build Android firmabile e versione/source SHA riproducibili.
-- [ ] Censire SDK/permessi del merged AAB, dati e cloud reali, account, Ads/UMP, Billing, FGS e casi privacy particolari.
-- [ ] Creare informativa privacy HTTPS specifica per quest'app con titolare reale e link nell'app; raccogliere Data Safety e uso dati verificato.
-- [ ] Definire trader/merchant/fisco, app gratuita/a pagamento e disponibilità; verifica account Play da proprietario.
-- [ ] Scheda locale, diritti su contenuti/immagini, assets, screenshot reali e collaudo Android/Play Internal Testing.
-- [ ] Solo dopo identità/pacchetto reali adottare manifest v1 con 14 gate tutti NON VERIFICATI, senza falso PASS.
-
-Nessun servizio Google Play, build firmata, policy legale, segreto o acquisto è stato attivato.
+**0 PASS verificati**; flag dichiarati da sorgente {"accounts":false,"ads":false,"in_app_purchases":false,"cloud_sync":false,"foreground_service":false,"sensitive_permissions":false}.
