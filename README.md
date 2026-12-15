@@ -2,9 +2,9 @@
 
 Flutter Android educational app.
 
-Current consolidated build: 0.18.0+18
+Current consolidated source: 0.32.0+32
 
-GitHub Actions builds the debug APK automatically.
+GitHub Actions builds internal release-mode APKs and an AAB. These are CI artifacts, not evidence of persistent production signing or Play approval. Content smoke tests do not certify scientific accuracy or asset rights.
 
 
 ## Template Notion — ricerca
