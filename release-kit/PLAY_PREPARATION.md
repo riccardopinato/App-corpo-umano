@@ -5,7 +5,7 @@ PDF checklist App Factory 09/12/2026, sez. 1–12; sorgente `bbc26006a99c4a4c1c3
 ## Obblighi specifici
 - [ ] Contenuti anatomici, modelli e immagini: attribuzioni/licenze commerciali e controllo specialistico su accuratezza/differenze di specie/termini medici.
 - [ ] Non presentare l'atlante didattico come dispositivo medico, diagnosi, terapia o servizio clinico; valutare se le funzioni correnti rientrano nella dichiarazione Play Health apps.
-- [ ] Pubspec `0.32.0+32`, README cita ancora 0.18: far corrispondere release identity a quella davvero costruita.
+- [ ] Pubspec e README indicano `0.32.0+32`; verificare comunque identità e firma del candidato finale.
 - [ ] Nessun Ads/Play Billing/autenticazione dichiarato nella baseline controllata; la presenza di modulo chiamato exam_pro non prova un acquisto integrato.
 - [ ] Binari asset da workflow: verificare licenze prima della distribuzione offline e tecniche di compressione/dimensione.
 

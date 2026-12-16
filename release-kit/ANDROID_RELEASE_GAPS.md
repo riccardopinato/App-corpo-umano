@@ -3,7 +3,7 @@
 Fonte `890b3345eef503bef360043c7442d537dd3c917e`, identità dichiarata `com.riccardopinato.edu_01`. Nessuna firma di produzione né collaudo fisico attribuiti.
 
 - [ ] Il repository non contiene l'Android tree definitivo: workflow genera Flutter Android con applicationId dichiarato com.riccardopinato.edu_01; validare nel bundle finale.
-- [ ] pubspec.yaml riporta version 0.32.0+32, README menziona 0.18: riconciliare marketing/release version prima di Play.
+- [ ] pubspec.yaml e README riportano 0.32.0+32; identità documentale riconciliata, non certificazione del binario.
 - [ ] Generatore Android: fissare targetSdk >=36, firma e immutabilità della release, non trarre status dal solo workflow debug APK.
 - [ ] Verificare accuratezza contenuti scientifici, attribuzioni SVG/immagini e diritti commerciali, con revisore esperto dove serve.
 
