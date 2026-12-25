@@ -115,41 +115,5 @@ jobs:
           ls -lh build/app/outputs/flutter-apk/edu_01-v0.32.0-*.apk
           ls -lh build/app/outputs/bundle/release/edu_01-v0.32.0-release.aab
 
-      - name: Upload universal release APK
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: edu_01-v0.32.0-universal-release-apk
-          path: build/app/outputs/flutter-apk/edu_01-v0.32.0-universal-release.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload ARM64 release APK
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: edu_01-v0.32.0-arm64-release-apk
-          path: build/app/outputs/flutter-apk/edu_01-v0.32.0-arm64-release.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload all split APKs
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: edu_01-v0.32.0-split-release-apks
-          path: |
-            build/app/outputs/flutter-apk/edu_01-v0.32.0-arm64-release.apk
-            build/app/outputs/flutter-apk/edu_01-v0.32.0-armeabi-v7a-release.apk
-            build/app/outputs/flutter-apk/edu_01-v0.32.0-x86_64-release.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload internal AAB (not Play certified)
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: edu_01-v0.32.0-internal-release-aab
-          path: build/app/outputs/bundle/release/edu_01-v0.32.0-release.aab
-          if-no-files-found: error
-          retention-days: 30
+      # CI binaries remain on the ephemeral runner. Only the JSON evidence above is retained.
+      # Any installable APK/AAB delivery requires a separately approved private channel.
