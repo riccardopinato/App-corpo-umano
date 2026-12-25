@@ -108,6 +108,42 @@ void main() {
     store.resultGate.complete();await tester.pumpAndSettle();
     expect(store.examResults,[0]);expect(tester.takeException(),isNull);
   });
+  testWidgets('ExamPro timeout closes only exit dialog and persists one result', (tester) async {
+    final store=_DeferredProgress();
+    await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>Scaffold(body:FilledButton(
+      onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>ExamProSession(store:store,questions:const [_question],title:'Esame Pro',duration:const Duration(seconds:3)))),
+      child:const Text('Apri esame'),
+    )))));
+    await tester.tap(find.text('Apri esame'));await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close));await tester.pumpAndSettle();
+    expect(find.text('Uscire dall’esame?'),findsOneWidget);
+    await tester.pump(const Duration(seconds:3));
+    await tester.pump(const Duration(milliseconds:1));await tester.pumpAndSettle();
+    expect(find.text('Uscire dall’esame?'),findsNothing);
+    expect(find.text('Risultato esame'),findsOneWidget);
+    expect(find.text('Tempo scaduto.'),findsOneWidget);
+    expect(store.recorded,isEmpty);expect(store.examResults,[0]);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Termina')).onPressed,isNull);
+    store.resultGate.complete();await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds:1));
+    expect(store.examResults,[0]);expect(tester.takeException(),isNull);
+    await tester.tap(find.text('Termina'));await tester.pumpAndSettle();
+    expect(find.text('Apri esame'),findsOneWidget);
+  });
+  testWidgets('ExamPro explicit confirmed exit before timeout saves no result', (tester) async {
+    final store=_DeferredProgress();
+    await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>Scaffold(body:FilledButton(
+      onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>ExamProSession(store:store,questions:const [_question],title:'Esame Pro',duration:const Duration(seconds:5)))),
+      child:const Text('Apri esame'),
+    )))));
+    await tester.tap(find.text('Apri esame'));await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close));await tester.pumpAndSettle();
+    await tester.tap(find.text('Esci'));await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds:5));
+    expect(find.text('Apri esame'),findsOneWidget);
+    expect(find.text('Risultato esame'),findsNothing);
+    expect(store.examResults,isEmpty);expect(store.recorded,isEmpty);expect(tester.takeException(),isNull);
+  });
   testWidgets('Quiz uncertain write is not retried automatically', (tester) async {
     final store=_DeferredProgress();
     await tester.pumpWidget(MaterialApp(home:StudyQuizSession(store:store,questions:const [_question],title:'Quiz')));
