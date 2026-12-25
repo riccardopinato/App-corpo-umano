@@ -55,6 +55,9 @@ const studyQuestionBank=<StudyQuestionV2>[
 class StudyProgressStore extends ChangeNotifier {
   static const String _key='edu01_smart_study_v2';
 
+  StudyProgressStore({Future<bool> Function(String key,String value)? writeString}) : _writeString=writeString;
+  final Future<bool> Function(String key,String value)? _writeString;
+
   final Map<String,int> attempts={};
   final Map<String,int> correct={};
   final Map<String,int> intervalDays={};
@@ -129,7 +132,7 @@ class StudyProgressStore extends ChangeNotifier {
     _touchStudyDay();
     final day=_dayKey(DateTime.now());
     dailyCount[day]=(dailyCount[day]??0)+1;
-    await _save();
+    if(!await _save())throw StateError('Study progress write not confirmed');
     notifyListeners();
   }
 
@@ -176,7 +179,7 @@ class StudyProgressStore extends ChangeNotifier {
     if(examScores.length>20)examScores.removeRange(20,examScores.length);
     xp+=percent>=80?50:20;
     _touchStudyDay();
-    await _save();
+    if(!await _save())throw StateError('Study progress write not confirmed');
     notifyListeners();
   }
 
@@ -188,16 +191,19 @@ class StudyProgressStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _save() async {
-    final prefs=await SharedPreferences.getInstance();
-    await prefs.setString(_key,jsonEncode({
+  Future<bool> _save() async {
+    final encoded=jsonEncode({
       'attempts':attempts,'correct':correct,'intervalDays':intervalDays,'dueMillis':dueMillis,
       'dailyCount':dailyCount,
       'atlasRegionAttempts':atlasRegionAttempts,
       'atlasRegionCorrect':atlasRegionCorrect,
       'atlasStructureErrors':atlasStructureErrors,
       'xp':xp,'streak':streak,'lastStudyDay':lastStudyDay,'examScores':examScores,
-    }));
+    });
+    final writer=_writeString;
+    if(writer!=null)return writer(_key,encoded);
+    final prefs=await SharedPreferences.getInstance();
+    return prefs.setString(_key,encoded);
   }
 
   int get totalAnswers=>attempts.values.fold(0,(a,b)=>a+b);
@@ -352,7 +358,8 @@ class StudyQuizSession extends StatefulWidget {
 class _StudyQuizSessionState extends State<StudyQuizSession> {
   int index=0,score=0;
   int? selected;
-  bool answered=false,savedExam=false;
+  bool answered=false,submitting=false,saveFailed=false;
+  Future<bool>? examSave;
   late List<int?> examAnswers;
 
   @override void initState(){super.initState();examAnswers=List<int?>.filled(widget.questions.length,null);}
@@ -362,7 +369,7 @@ class _StudyQuizSessionState extends State<StudyQuizSession> {
     if(widget.questions.isEmpty)return Scaffold(appBar:AppBar(title:Text(widget.title)),body:const Center(child:Text('Nessuna domanda disponibile.')));
     if(index>=widget.questions.length)return _result(context);
     final q=widget.questions[index];
-    return Scaffold(
+    return PopScope(canPop:!submitting,child:Scaffold(
       appBar:AppBar(title:Text(widget.title)),
       body:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[Text((index+1).toString()+'/'+widget.questions.length.toString(),style:const TextStyle(fontWeight:FontWeight.w900)),const Spacer(),Text(q.category,style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w700))]),
@@ -380,50 +387,64 @@ class _StudyQuizSessionState extends State<StudyQuizSession> {
             if(!widget.examMode&&answered&&right)bg=Colors.green.withValues(alpha:.15);
             else if(!widget.examMode&&answered&&chosen&&!right)bg=Colors.red.withValues(alpha:.12);
             else if(widget.examMode&&chosen)bg=Theme.of(context).colorScheme.primaryContainer;
-            return Material(color:bg??Theme.of(context).colorScheme.surfaceContainerLow,borderRadius:BorderRadius.circular(18),child:ListTile(title:Text(q.answers[i],style:const TextStyle(fontWeight:FontWeight.w700)),onTap:answered&&!widget.examMode?null:()=>_select(q,i)));
+            return Material(color:bg??Theme.of(context).colorScheme.surfaceContainerLow,borderRadius:BorderRadius.circular(18),child:ListTile(title:Text(q.answers[i],style:const TextStyle(fontWeight:FontWeight.w700)),onTap:submitting||saveFailed||(answered&&!widget.examMode)?null:()=>_select(q,i)));
           },
         )),
         if(!widget.examMode&&answered)...[
           Container(width:double.infinity,padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Theme.of(context).colorScheme.secondaryContainer,borderRadius:BorderRadius.circular(18)),child:Text(q.explanation)),
           const SizedBox(height:10),
         ],
+        if(saveFailed) const Padding(padding:EdgeInsets.only(bottom:8),child:Text('Salvataggio non confermato. Esci dalla sessione per evitare duplicazioni.')),
         SizedBox(width:double.infinity,child:FilledButton(
-          onPressed:(widget.examMode?selected!=null:answered)?_next:null,
+          onPressed:!submitting&&!saveFailed&&(widget.examMode?selected!=null:answered)?_next:null,
           child:Padding(padding:const EdgeInsets.symmetric(vertical:13),child:Text(index==widget.questions.length-1?'Risultato':'Continua')),
         )),
       ])),
-    );
+    ));
   }
 
   Future<void> _select(StudyQuestionV2 q,int i) async {
+    if(submitting||saveFailed||index>=widget.questions.length||widget.questions[index]!=q)return;
     if(widget.examMode){setState((){selected=i;examAnswers[index]=i;});return;}
+    if(answered)return;
     final ok=i==q.correct;
-    await widget.store.recordAnswer(q,ok);
+    setState(()=>submitting=true);
+    try{await widget.store.recordAnswer(q,ok);}
+    catch(_){if(mounted)setState((){saveFailed=true;submitting=false;});return;}
     if(!mounted)return;
-    setState((){selected=i;answered=true;if(ok)score++;});
+    setState((){selected=i;answered=true;if(ok)score++;submitting=false;});
   }
-
   Future<void> _next() async {
+    if(submitting||saveFailed||index>=widget.questions.length)return;
     if(widget.examMode){
       final q=widget.questions[index];
       final answer=examAnswers[index];
-      if(answer!=null){
-        final ok=answer==q.correct;
-        await widget.store.recordAnswer(q,ok);
-        if(ok)score++;
-      }
+      if(answer==null)return;
+      final ok=answer==q.correct;
+      setState(()=>submitting=true);
+      try{await widget.store.recordAnswer(q,ok);}
+      catch(_){if(mounted)setState((){saveFailed=true;submitting=false;});return;}
+      if(!mounted)return;
+      if(ok)score++;
+    }else if(!answered){return;}
+    final finalQuestion=index+1>=widget.questions.length;
+    if(finalQuestion&&widget.examMode){
+      final percent=(score*100/widget.questions.length).round();
+      final store=widget.store;
+      examSave=Future<bool>(() async {
+        try{await store.recordExam(percent);return true;}
+        catch(_){return false;}
+      });
     }
     if(!mounted)return;
-    setState((){index++;selected=null;answered=false;});
+    setState((){index++;selected=null;answered=false;submitting=false;});
   }
 
   Widget _result(BuildContext context){
     final percent=(score*100/widget.questions.length).round();
-    if(widget.examMode&&!savedExam){
-      savedExam=true;
-      WidgetsBinding.instance.addPostFrameCallback((_)=>widget.store.recordExam(percent));
-    }
-    return Scaffold(
+    return FutureBuilder<bool>(future:examSave,builder:(context,snapshot){
+      final saving=widget.examMode&&snapshot.connectionState!=ConnectionState.done;
+      return PopScope(canPop:!saving,child:Scaffold(
       appBar:AppBar(title:Text(widget.title)),
       body:Center(child:Padding(padding:const EdgeInsets.all(28),child:Column(mainAxisSize:MainAxisSize.min,children:[
         Text(percent>=80?'🏆':percent>=60?'🎯':'📚',style:const TextStyle(fontSize:78)),const SizedBox(height:12),
@@ -432,9 +453,12 @@ class _StudyQuizSessionState extends State<StudyQuizSession> {
         const SizedBox(height:18),
         Text(percent>=80?'Ottima preparazione.':percent>=60?'Buona base, continua il ripasso.':'Questa area va rinforzata.',textAlign:TextAlign.center),
         const SizedBox(height:24),
-        FilledButton(onPressed:()=>Navigator.pop(context),child:const Text('Termina')),
+        if(saving)const Text('Salvataggio del risultato…'),
+        if(snapshot.hasError||snapshot.data==false)const Text('Risultato non confermato nella cronologia.'),
+        FilledButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Termina')),
       ]))),
-    );
+    ));
+    });
   }
 }
 
@@ -447,7 +471,7 @@ class SmartFlashcardsPage extends StatefulWidget {
 class _SmartFlashcardsPageState extends State<SmartFlashcardsPage> {
   late List<StudyQuestionV2> cards;
   int index=0;
-  bool revealed=false;
+  bool revealed=false,submitting=false,saveFailed=false;
 
   @override
   void initState(){
@@ -469,27 +493,31 @@ class _SmartFlashcardsPageState extends State<SmartFlashcardsPage> {
         Text((index+1).toString()+'/'+cards.length.toString(),style:const TextStyle(fontWeight:FontWeight.w900)),
         const SizedBox(height:12),
         Expanded(child:Center(child:GestureDetector(
-          onTap:()=>setState(()=>revealed=!revealed),
+          onTap:submitting||saveFailed?null:()=>setState(()=>revealed=!revealed),
           child:AnimatedContainer(duration:const Duration(milliseconds:200),width:double.infinity,padding:const EdgeInsets.all(24),decoration:BoxDecoration(color:revealed?Theme.of(context).colorScheme.secondaryContainer:Theme.of(context).colorScheme.primaryContainer,borderRadius:BorderRadius.circular(30)),child:Column(mainAxisSize:MainAxisSize.min,children:[
             Text(revealed?'💡':'🧠',style:const TextStyle(fontSize:50)),const SizedBox(height:16),
             Text(revealed?q.explanation:q.prompt,textAlign:TextAlign.center,style:const TextStyle(fontSize:22,fontWeight:FontWeight.w900,height:1.4)),
             const SizedBox(height:12),Text(revealed?'Tocca per tornare alla domanda':'Tocca per rivelare',style:const TextStyle(fontSize:12)),
           ])),
         ))),
+        if(saveFailed)const Text('Salvataggio non confermato. Esci dalla sessione per evitare duplicazioni.'),
         if(revealed)Row(children:[
-          Expanded(child:OutlinedButton(onPressed:()=>_rate(q,false),child:const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text('Da ripassare')))),
+          Expanded(child:OutlinedButton(onPressed:submitting||saveFailed?null:()=>_rate(q,false),child:const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text('Da ripassare')))),
           const SizedBox(width:8),
-          Expanded(child:FilledButton(onPressed:()=>_rate(q,true),child:const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text('Lo so')))),
+          Expanded(child:FilledButton(onPressed:submitting||saveFailed?null:()=>_rate(q,true),child:const Padding(padding:EdgeInsets.symmetric(vertical:12),child:Text('Lo so')))),
         ]),
       ])),
     );
   }
 
   Future<void> _rate(StudyQuestionV2 q,bool known) async {
-    await widget.store.recordAnswer(q,known);
+    if(submitting||saveFailed||!revealed||q!=cards[index%cards.length])return;
+    setState(()=>submitting=true);
+    try{await widget.store.recordAnswer(q,known);}
+    catch(_){if(mounted)setState((){submitting=false;saveFailed=true;});return;}
     if(!mounted)return;
     if(index>=cards.length-1){Navigator.pop(context);return;}
-    setState((){index++;revealed=false;});
+    setState((){index++;revealed=false;submitting=false;});
   }
 }
 

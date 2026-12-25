@@ -236,7 +236,8 @@ class _ExamProSessionState extends State<ExamProSession> {
   Timer? timer;
   int? remainingSeconds;
   bool finished=false;
-  bool persisted=false;
+  bool submitting=false,saveFailed=false,exitDialogOpen=false;
+  Future<bool>? examSave;
 
   @override
   void initState(){
@@ -247,7 +248,8 @@ class _ExamProSessionState extends State<ExamProSession> {
         if(!mounted)return;
         if((remainingSeconds??0)<=1){
           t.cancel();
-          setState((){remainingSeconds=0;finished=true;});
+          setState(()=>remainingSeconds=0);
+          if(!submitting&&!saveFailed)_finish();
         }else{
           setState(()=>remainingSeconds=remainingSeconds!-1);
         }
@@ -275,7 +277,7 @@ class _ExamProSessionState extends State<ExamProSession> {
       child:Scaffold(
         appBar:AppBar(
           title:Text(widget.title),
-          leading:IconButton(icon:const Icon(Icons.close),onPressed:_confirmExit),
+          leading:IconButton(icon:const Icon(Icons.close),onPressed:submitting?null:_confirmExit),
           actions:[
             if(remainingSeconds!=null)
               Padding(
@@ -305,14 +307,15 @@ class _ExamProSessionState extends State<ExamProSession> {
                 borderRadius:BorderRadius.circular(18),
                 child:ListTile(
                   title:Text(q.answers[i],style:const TextStyle(fontWeight:FontWeight.w700)),
-                  onTap:()=>setState(()=>selected=i),
+                  onTap:submitting||saveFailed||remainingSeconds==0?null:()=>_select(q,i),
                 ),
               ),
             )),
+            if(saveFailed) const Padding(padding:EdgeInsets.only(bottom:8),child:Text('Salvataggio non confermato. Esci dalla sessione per evitare duplicazioni.')),
             SizedBox(
               width:double.infinity,
               child:FilledButton(
-                onPressed:selected==null?null:_next,
+                onPressed:selected==null||submitting||saveFailed||remainingSeconds==0?null:_next,
                 child:Padding(
                   padding:const EdgeInsets.symmetric(vertical:13),
                   child:Text(index==widget.questions.length-1?'Consegna esame':'Prossima'),
@@ -325,31 +328,42 @@ class _ExamProSessionState extends State<ExamProSession> {
     );
   }
 
+  void _select(StudyQuestionV2 q,int i){
+    if(submitting||saveFailed||finished||remainingSeconds==0||index>=widget.questions.length||widget.questions[index]!=q)return;
+    setState(()=>selected=i);
+  }
   Future<void> _next() async {
+    if(submitting||saveFailed||finished||remainingSeconds==0||selected==null||index>=widget.questions.length)return;
     final q=widget.questions[index];
     final ok=selected==q.correct;
-    await widget.store.recordAnswer(q,ok);
-    if(ok)score++;
+    setState(()=>submitting=true);
+    try{await widget.store.recordAnswer(q,ok);}
+    catch(_){if(mounted){timer?.cancel();setState((){submitting=false;saveFailed=true;});}return;}
     if(!mounted)return;
-    if(index>=widget.questions.length-1){
-      timer?.cancel();
-      setState(()=>finished=true);
-    }else{
-      setState((){index++;selected=null;});
-    }
+    setState((){if(ok)score++;index++;selected=null;submitting=false;});
+    if(index>=widget.questions.length||remainingSeconds==0)_finish();
+  }
+  void _finish(){
+    if(!mounted||finished||submitting||saveFailed)return;
+    timer?.cancel();
+    final n=widget.questions.length;
+    final percent=n==0?0:(score*100/n).round();
+    final store=widget.store;
+    final saved=Future<bool>(() async {
+      try{await store.recordExam(percent);return true;}
+      catch(_){return false;}
+    });
+    setState((){examSave=saved;finished=true;});
   }
 
   Widget _result(BuildContext context){
-    final answered=min(index+(finished&&selected!=null?1:0),widget.questions.length);
+    final answered=min(index,widget.questions.length);
     final denominator=widget.questions.length;
     final percent=denominator==0?0:(score*100/denominator).round();
 
-    if(!persisted){
-      persisted=true;
-      WidgetsBinding.instance.addPostFrameCallback((_)=>widget.store.recordExam(percent));
-    }
-
-    return Scaffold(
+    return FutureBuilder<bool>(future:examSave,builder:(context,snapshot){
+      final saving=examSave!=null&&snapshot.connectionState!=ConnectionState.done;
+      return PopScope(canPop:!saving,child:Scaffold(
       appBar:AppBar(title:const Text('Risultato esame'),automaticallyImplyLeading:false),
       body:ListView(
         padding:const EdgeInsets.all(24),
@@ -379,10 +393,13 @@ class _ExamProSessionState extends State<ExamProSession> {
             ),
           ),
           const SizedBox(height:22),
-          FilledButton(onPressed:()=>Navigator.pop(context),child:const Padding(padding:EdgeInsets.symmetric(vertical:13),child:Text('Termina'))),
+          if(saving)const Text('Salvataggio del risultato…'),
+          if(snapshot.hasError||snapshot.data==false)const Text('Risultato non confermato nella cronologia.'),
+          FilledButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Padding(padding:EdgeInsets.symmetric(vertical:13),child:Text('Termina'))),
         ],
       ),
-    );
+    ));
+    });
   }
 
   String _formatTime(int seconds){
@@ -392,18 +409,21 @@ class _ExamProSessionState extends State<ExamProSession> {
   }
 
   Future<void> _confirmExit() async {
+    if(submitting||finished||exitDialogOpen)return;
+    exitDialogOpen=true;
     final exit=await showDialog<bool>(
       context:context,
       builder:(dialog)=>AlertDialog(
         title:const Text('Uscire dall’esame?'),
-        content:const Text('Le risposte dell’esame corrente non completato non saranno salvate come risultato finale.'),
+        content:const Text('Le risposte già registrate restano nei progressi; l’esame interrotto non avrà un risultato finale.'),
         actions:[
           TextButton(onPressed:()=>Navigator.pop(dialog,false),child:const Text('Continua')),
           FilledButton(onPressed:()=>Navigator.pop(dialog,true),child:const Text('Esci')),
         ],
       ),
     );
-    if(exit==true&&mounted)Navigator.pop(context);
+    exitDialogOpen=false;
+    if(exit==true&&mounted&&!finished&&!submitting)Navigator.pop(context);
   }
 }
 
