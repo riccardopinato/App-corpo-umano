@@ -12,6 +12,150 @@ import 'package:edu_01/exam_pro.dart';
 import 'package:edu_01/smart_study.dart';
 
 void main() {
+  test('Learning Path never unlocks after an unconfirmed write', () async {
+    String? stored;
+    var fail=true;
+    final store=LearningPathStore(read:() async=>stored,write:(value) async{
+      if(fail)return false;
+      stored=value;
+      return true;
+    });
+    final first=learningLessons.first.id;
+    await store.initialize();
+    await expectLater(store.complete(first),throwsStateError);
+    expect(store.completed,isEmpty);
+    expect(store.isUnlocked(1),isFalse);
+    fail=false;
+    await store.complete(first);
+    expect(store.completed,{first});
+    expect(store.isUnlocked(1),isTrue);
+    final reopened=LearningPathStore(read:() async=>stored);
+    await reopened.initialize();
+    expect(reopened.completed,{first});
+    store.dispose();
+    reopened.dispose();
+  });
+
+  test('Learning Path serializes completion and reconciles ambiguous writes', () async {
+    String? stored=jsonEncode(['legacy-id']);
+    var writes=0;
+    final store=LearningPathStore(read:() async=>stored,write:(value) async{
+      writes++;
+      stored=value;
+      if(writes==1)throw StateError('write reported failure after persisting');
+      return true;
+    });
+    final first=learningLessons[0].id;
+    final second=learningLessons[1].id;
+    await Future.wait([store.complete(first),store.complete(first),store.complete(second)]);
+    expect(writes,2);
+    expect(store.completed,{'legacy-id',first,second});
+    expect(store.progress,2/learningLessons.length);
+    final reopened=LearningPathStore(read:() async=>stored);
+    await reopened.initialize();
+    expect(reopened.completed,store.completed);
+    store.dispose();
+    reopened.dispose();
+  });
+
+  test('Learning Path serializes disposed and newly opened stores sharing storage', () async {
+    final first=learningLessons[0].id;
+    final second=learningLessons[1].id;
+    final third=learningLessons[2].id;
+    // Keep an old out-of-order completion: two distinct missing lessons
+    // are eligible, making a stale overwrite deterministically observable.
+    String? stored=jsonEncode([second]);
+    final queue=LearningPathWriteQueue();
+    final writeStarted=Completer<void>();
+    final allowFirstWrite=Completer<void>();
+    var writes=0;
+    Future<bool> write(String value) async {
+      writes++;
+      if(writes==1){
+        writeStarted.complete();
+        await allowFirstWrite.future;
+      }
+      stored=value;
+      return true;
+    }
+    final old=LearningPathStore(read:() async=>stored,write:write,writeQueue:queue);
+    await old.initialize();
+    final oldSaving=old.complete(first);
+    await writeStarted.future;
+    old.dispose();
+    final reopened=LearningPathStore(read:() async=>stored,write:write,writeQueue:queue);
+    await reopened.initialize();
+    final newSaving=reopened.complete(third);
+    await Future<void>.delayed(Duration.zero);
+    expect(writes,1);
+    allowFirstWrite.complete();
+    await Future.wait([oldSaving,newSaving]);
+    expect(writes,2);
+    expect(reopened.completed,{first,second,third});
+    final verified=LearningPathStore(read:() async=>stored);
+    await verified.initialize();
+    expect(verified.completed,{first,second,third});
+    reopened.dispose();
+    verified.dispose();
+  });
+
+  test('Learning Path refuses malformed storage rather than replacing it', () async {
+    String? stored='not-json';
+    var writes=0;
+    final store=LearningPathStore(read:() async=>stored,write:(value) async{
+      writes++;
+      stored=value;
+      return true;
+    });
+    await store.initialize();
+    expect(store.loadFailed,isTrue);
+    await expectLater(store.complete(learningLessons.first.id),throwsStateError);
+    expect(writes,0);
+    expect(stored,'not-json');
+    stored='[]';
+    await store.retryInitialize();
+    expect(store.initialized,isTrue);
+    expect(store.loadFailed,isFalse);
+    store.dispose();
+  });
+
+  testWidgets('Learning Path preserves passed checkpoint when save fails', (tester) async {
+    final lesson=learningLessons.first;
+    var calls=0;
+    final result=Completer<void>();
+    await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>Scaffold(
+      body:FilledButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(
+        builder:(_)=>LearningLessonPage(lesson:lesson,onPassed:() async{
+          calls++;
+          if(calls==1){await result.future;throw StateError('failed');}
+        }))),child:const Text('Apri lezione')),
+    ))));
+    await tester.tap(find.text('Apri lezione'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Checkpoint'),200);
+    await tester.tap(find.text('Checkpoint'));
+    await tester.pumpAndSettle();
+    for(final q in lesson.checkpoint){
+      await tester.tap(find.text(q.answers[q.correct]));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton,'Continua'));
+      await tester.pumpAndSettle();
+    }
+    final tap=tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Continua il percorso')).onPressed!;
+    tap();tap();
+    await tester.pump();
+    expect(calls,1);
+    expect(find.text('Salvataggio…'),findsOneWidget);
+    result.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Salvataggio non confermato. Riprova senza perdere il risultato.'),findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton,'Continua il percorso'));
+    await tester.pumpAndSettle();
+    expect(calls,2);
+    expect(find.text('Apri lezione'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   test('education content baselines are populated', () {
     expect(histologyEntries.length, greaterThanOrEqualTo(30));
     expect(histologyPaths.length, greaterThanOrEqualTo(7));
