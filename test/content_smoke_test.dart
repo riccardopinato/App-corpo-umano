@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:edu_01/main.dart' show TodayPage;
 import 'package:flutter_test/flutter_test.dart';
@@ -125,6 +126,83 @@ void main() {
     expect(writes,1);
     await expectLater(store.recordExam(100),throwsStateError);
     expect(writes,2);
+  });
+  test('failed progress is never included in a later successful write', () async {
+    var fail=true;
+    String? durable;
+    final store=StudyProgressStore(writeString:(key,value) async {
+      if(fail)return false;
+      durable=value;return true;
+    });
+    addTearDown(store.dispose);
+    await expectLater(store.recordAnswer(_question,true),throwsStateError);
+    expect(store.todayCount,0);
+    expect(store.attempts,isEmpty);
+    expect(store.xp,0);
+    await expectLater(store.recordExam(100),throwsStateError);
+    expect(store.examScores,isEmpty);
+    fail=false;
+    await store.recordAnswer(_second,false);
+    final data=jsonDecode(durable!) as Map<String,dynamic>;
+    expect(data['attempts'],{'synthetic2':1});
+    expect(data['examScores'],isEmpty);
+    expect(store.todayCount,1);
+    expect(store.xp,3);
+  });
+  test('queued writes expose only committed state and survive a failed predecessor', () async {
+    final first=Completer<bool>();
+    var writes=0;
+    final store=StudyProgressStore(writeString:(key,value) async {
+      writes++;return writes==1?first.future:true;
+    });
+    addTearDown(store.dispose);
+    final a=store.recordAnswer(_question,true);
+    final checked=expectLater(a,throwsStateError);
+    final b=store.recordAnswer(_second,true);
+    await Future<void>.delayed(Duration.zero);
+    expect(writes,1);
+    expect(store.xp,0);
+    first.complete(false);
+    await checked;
+    await b;
+    expect(writes,2);
+    expect(store.attempts,{'synthetic2':1});
+    expect(store.xp,10);
+  });
+  test('Atlas failed writes, clear and reset leave confirmed progress unchanged', () async {
+    var allow=true;
+    final store=StudyProgressStore(writeString:(key,value) async=>allow);
+    addTearDown(store.dispose);
+    await store.recordAtlasAnswer('region','structure',false);
+    allow=false;
+    await expectLater(store.recordAtlasAnswer('region','second',true),throwsStateError);
+    await expectLater(store.clearAtlasError('structure'),throwsStateError);
+    await expectLater(store.reset(),throwsStateError);
+    expect(store.atlasStructureErrors,{'structure':1});
+    expect(store.atlasRegionAttempts,{'region':1});
+    expect(store.todayCount,1);
+    expect(store.xp,2);
+  });
+  test('uncertain write readback confirms exact state or blocks ambiguous writes', () async {
+    String? durable;
+    var writes=0;
+    var ambiguous=false;
+    final store=StudyProgressStore(
+      writeString:(key,value) async {
+        writes++;durable=ambiguous?'not the proposed state':value;
+        throw StateError('synthetic uncertainty');
+      },
+      readString:(key) async=>durable,
+    );
+    addTearDown(store.dispose);
+    await store.recordAnswer(_question,true);
+    expect(store.attempts,{'synthetic':1});
+    ambiguous=true;
+    await expectLater(store.recordAnswer(_second,true),throwsStateError);
+    await expectLater(store.recordExam(100),throwsStateError);
+    expect(writes,2);
+    expect(store.attempts,{'synthetic':1});
+    expect(store.examScores,isEmpty);
   });
 }
 

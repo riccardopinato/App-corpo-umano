@@ -336,6 +336,7 @@ class _AtlasPageState extends State<AtlasPage> {
   int layerIndex = 0;
   bool showLabels = true;
   bool studyMode = false;
+  bool _studySaving = false;
   int studyScore = 0;
   int studyRounds = 0;
   String query = '';
@@ -624,11 +625,19 @@ class _AtlasPageState extends State<AtlasPage> {
 
   Future<void> _answerStudy(AtlasHotspot tapped) async {
     final target=studyTarget;
-    if(!studyMode||target==null)return;
+    if(!studyMode||target==null||_studySaving)return;
     final ok=tapped.name==target.name;
     final region=_regionFor(target);
-    await widget.studyStore.recordAtlasAnswer(region,target.name,ok);
-    if(!mounted)return;
+    _studySaving=true;
+    try{
+      await widget.studyStore.recordAtlasAnswer(region,target.name,ok);
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content:Text('Salvataggio non confermato. Nessun avanzamento.')),
+      );
+      return;
+    }finally{_studySaving=false;}
+    if(!mounted||!studyMode||!identical(studyTarget,target))return;
     setState((){
       studyRounds++;
       if(ok)studyScore++;
