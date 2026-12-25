@@ -55,8 +55,24 @@ const studyQuestionBank=<StudyQuestionV2>[
 class StudyProgressStore extends ChangeNotifier {
   static const String _key='edu01_smart_study_v2';
 
-  StudyProgressStore({Future<bool> Function(String key,String value)? writeString}) : _writeString=writeString;
+  StudyProgressStore({
+    Future<bool> Function(String key,String value)? writeString,
+    Future<String?> Function(String key)? readString,
+  }) : _writeString=writeString, _readString=readString;
   final Future<bool> Function(String key,String value)? _writeString;
+  final Future<String?> Function(String key)? _readString;
+  Future<void> _tail=Future<void>.value();
+  Future<void>? _initializing;
+  bool _writeBlocked=false;
+  bool _disposed=false;
+
+  @override
+  void dispose(){
+    _disposed=true;
+    super.dispose();
+  }
+
+  void _notify(){if(!_disposed)notifyListeners();}
 
   final Map<String,int> attempts={};
   final Map<String,int> correct={};
@@ -73,7 +89,9 @@ class StudyProgressStore extends ChangeNotifier {
   String lastStudyDay='';
   bool initialized=false;
 
-  Future<void> initialize() async {
+  Future<void> initialize() => _initializing ??= _initialize();
+
+  Future<void> _initialize() async {
     final prefs=await SharedPreferences.getInstance();
     final raw=prefs.getString(_key);
     if(raw!=null){
@@ -99,7 +117,7 @@ class StudyProgressStore extends ChangeNotifier {
       }catch(_){}
     }
     initialized=true;
-    notifyListeners();
+    _notify();
   }
 
   void _readMap(dynamic raw,Map<String,int> target){
@@ -121,41 +139,35 @@ class StudyProgressStore extends ChangeNotifier {
     lastStudyDay=today;
   }
 
-  Future<void> recordAnswer(StudyQuestionV2 q,bool ok) async {
-    attempts[q.id]=(attempts[q.id]??0)+1;
-    if(ok)correct[q.id]=(correct[q.id]??0)+1;
-    final old=intervalDays[q.id]??0;
+  Future<void> recordAnswer(StudyQuestionV2 q,bool ok) => _mutate((staged){
+    staged.attempts[q.id]=(staged.attempts[q.id]??0)+1;
+    if(ok)staged.correct[q.id]=(staged.correct[q.id]??0)+1;
+    final old=staged.intervalDays[q.id]??0;
     final next=ok?(old<=0?1:(old==1?3:(old<=3?7:min(60,(old*1.8).round())))):0;
-    intervalDays[q.id]=next;
-    dueMillis[q.id]=DateTime.now().add(Duration(days:next)).millisecondsSinceEpoch;
-    xp+=ok?10:3;
-    _touchStudyDay();
-    final day=_dayKey(DateTime.now());
-    dailyCount[day]=(dailyCount[day]??0)+1;
-    if(!await _save())throw StateError('Study progress write not confirmed');
-    notifyListeners();
-  }
+    staged.intervalDays[q.id]=next;
+    staged.dueMillis[q.id]=DateTime.now().add(Duration(days:next)).millisecondsSinceEpoch;
+    staged.xp+=ok?10:3;
+    staged._touchStudyDay();
+    final day=staged._dayKey(DateTime.now());
+    staged.dailyCount[day]=(staged.dailyCount[day]??0)+1;
+  });
 
-  Future<void> recordAtlasAnswer(String region,String structure,bool ok) async {
-    atlasRegionAttempts[region]=(atlasRegionAttempts[region]??0)+1;
+  Future<void> recordAtlasAnswer(String region,String structure,bool ok) => _mutate((staged){
+    staged.atlasRegionAttempts[region]=(staged.atlasRegionAttempts[region]??0)+1;
     if(ok){
-      atlasRegionCorrect[region]=(atlasRegionCorrect[region]??0)+1;
+      staged.atlasRegionCorrect[region]=(staged.atlasRegionCorrect[region]??0)+1;
     }else{
-      atlasStructureErrors[structure]=(atlasStructureErrors[structure]??0)+1;
+      staged.atlasStructureErrors[structure]=(staged.atlasStructureErrors[structure]??0)+1;
     }
-    xp+=ok?8:2;
-    _touchStudyDay();
-    final day=_dayKey(DateTime.now());
-    dailyCount[day]=(dailyCount[day]??0)+1;
-    await _save();
-    notifyListeners();
-  }
+    staged.xp+=ok?8:2;
+    staged._touchStudyDay();
+    final day=staged._dayKey(DateTime.now());
+    staged.dailyCount[day]=(staged.dailyCount[day]??0)+1;
+  });
 
-  Future<void> clearAtlasError(String structure) async {
-    atlasStructureErrors.remove(structure);
-    await _save();
-    notifyListeners();
-  }
+  Future<void> clearAtlasError(String structure) => _mutate((staged){
+    staged.atlasStructureErrors.remove(structure);
+  });
 
   int atlasMasteryFor(String region){
     final a=atlasRegionAttempts[region]??0;
@@ -174,25 +186,20 @@ class StudyProgressStore extends ChangeNotifier {
     return items.map((e)=>e.key).toList();
   }
 
-  Future<void> recordExam(int percent) async {
-    examScores.insert(0,percent);
-    if(examScores.length>20)examScores.removeRange(20,examScores.length);
-    xp+=percent>=80?50:20;
-    _touchStudyDay();
-    if(!await _save())throw StateError('Study progress write not confirmed');
-    notifyListeners();
-  }
+  Future<void> recordExam(int percent) => _mutate((staged){
+    staged.examScores.insert(0,percent);
+    if(staged.examScores.length>20)staged.examScores.removeRange(20,staged.examScores.length);
+    staged.xp+=percent>=80?50:20;
+    staged._touchStudyDay();
+  });
 
-  Future<void> reset() async {
-    attempts.clear();correct.clear();intervalDays.clear();dueMillis.clear();dailyCount.clear();
-    atlasRegionAttempts.clear();atlasRegionCorrect.clear();atlasStructureErrors.clear();examScores.clear();
-    xp=0;streak=0;lastStudyDay='';
-    await _save();
-    notifyListeners();
-  }
+  Future<void> reset() => _mutate((staged){
+    staged.attempts.clear();staged.correct.clear();staged.intervalDays.clear();staged.dueMillis.clear();staged.dailyCount.clear();
+    staged.atlasRegionAttempts.clear();staged.atlasRegionCorrect.clear();staged.atlasStructureErrors.clear();staged.examScores.clear();
+    staged.xp=0;staged.streak=0;staged.lastStudyDay='';
+  });
 
-  Future<bool> _save() async {
-    final encoded=jsonEncode({
+  String _encode()=>jsonEncode({
       'attempts':attempts,'correct':correct,'intervalDays':intervalDays,'dueMillis':dueMillis,
       'dailyCount':dailyCount,
       'atlasRegionAttempts':atlasRegionAttempts,
@@ -200,10 +207,61 @@ class StudyProgressStore extends ChangeNotifier {
       'atlasStructureErrors':atlasStructureErrors,
       'xp':xp,'streak':streak,'lastStudyDay':lastStudyDay,'examScores':examScores,
     });
+
+  void _copyFrom(StudyProgressStore other){
+    final target=[attempts,correct,intervalDays,dueMillis,dailyCount,
+      atlasRegionAttempts,atlasRegionCorrect,atlasStructureErrors];
+    final source=[other.attempts,other.correct,other.intervalDays,
+      other.dueMillis,other.dailyCount,other.atlasRegionAttempts,
+      other.atlasRegionCorrect,other.atlasStructureErrors];
+    for(var i=0;i<target.length;i++){
+      target[i]..clear()..addAll(source[i]);
+    }
+    examScores..clear()..addAll(other.examScores);
+    xp=other.xp;streak=other.streak;lastStudyDay=other.lastStudyDay;
+  }
+
+  Future<void> _mutate(void Function(StudyProgressStore) change){
+    final result=_tail.then((_) async {
+      if(_writeString==null)await initialize();
+      if(_writeBlocked)throw StateError('Study progress needs reload');
+      final staged=StudyProgressStore().._copyFrom(this);
+      try{
+        change(staged);
+        await _persist(staged._encode());
+        _copyFrom(staged);
+        _notify();
+      }finally{staged.dispose();}
+    });
+    _tail=result.then<void>((_) {},onError:(Object _,StackTrace __){});
+    return result;
+  }
+
+  Future<void> _persist(String encoded) async {
     final writer=_writeString;
-    if(writer!=null)return writer(_key,encoded);
-    final prefs=await SharedPreferences.getInstance();
-    return prefs.setString(_key,encoded);
+    final prefs=writer==null?await SharedPreferences.getInstance():null;
+    final Future<String?> Function(String)? read =
+        _readString ?? (prefs==null?null:(String key) async{
+          await prefs.reload();
+          return prefs.getString(key);
+        });
+    final before=read==null?null:await read(_key);
+    var threw=false;
+    var confirmed=false;
+    try{
+      confirmed=await (writer==null?prefs!.setString(_key,encoded):writer(_key,encoded));
+    }catch(_){threw=true;}
+    if(confirmed)return;
+    if(read!=null){
+      try{
+        final actual=await read(_key);
+        if(actual==encoded)return;
+        if(actual!=before)_writeBlocked=true;
+      }catch(_){_writeBlocked=true;}
+    }else if(threw){
+      _writeBlocked=true;
+    }
+    throw StateError('Study progress write not confirmed');
   }
 
   int get totalAnswers=>attempts.values.fold(0,(a,b)=>a+b);
@@ -663,7 +721,14 @@ class AtlasErrorNotebookPage extends StatelessWidget {
                 subtitle:Text('Errori: '+(store.atlasStructureErrors[name]??0).toString()),
                 trailing:IconButton(
                   tooltip:'Segna come ripassato',
-                  onPressed:()=>store.clearAtlasError(name),
+                  onPressed:() async {
+                    try{await store.clearAtlasError(name);}
+                    catch(_){
+                      if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content:Text('Salvataggio non confermato. Nessun avanzamento.')),
+                      );
+                    }
+                  },
                   icon:const Icon(Icons.check_circle_outline),
                 ),
               ),
