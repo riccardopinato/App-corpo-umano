@@ -11,7 +11,10 @@ import 'package:edu_01/learning_path.dart';
 import 'package:edu_01/exam_pro.dart';
 import 'package:edu_01/smart_study.dart';
 
+import 'catalog_search_performance_fixture.dart';
+
 void main() {
+  registerCatalogSearchPerformanceFixtureTests();
   test('Learning Path never unlocks after an unconfirmed write', () async {
     String? stored;
     var fail=true;
