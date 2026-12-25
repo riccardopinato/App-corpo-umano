@@ -118,7 +118,7 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
-      TodayPage(answered: studyStore.totalAnswers, correct: studyStore.totalCorrect, openStudy: () => setState(() => tab = 3)),
+      TodayPage(studyStore: studyStore, openStudy: () => setState(() => tab = 3)),
       LearnPage(studyStore: studyStore),
       AtlasPage(studyStore: studyStore),
       SmartStudyV2Page(store: studyStore),
@@ -142,11 +142,18 @@ class _MainShellState extends State<MainShell> {
 }
 
 class TodayPage extends StatelessWidget {
-  final int answered, correct;
+  final StudyProgressStore studyStore;
   final VoidCallback openStudy;
-  const TodayPage({super.key, required this.answered, required this.correct, required this.openStudy});
+  const TodayPage({super.key, required this.studyStore, required this.openStudy});
   @override
   Widget build(BuildContext context) {
+    final answered = studyStore.totalAnswers;
+    final correct = studyStore.totalCorrect;
+    final ready = studyStore.initialized;
+    final completed = studyStore.todayCount >= studyStore.dailyGoal;
+    final goalLabel = ready
+        ? 'Obiettivo di oggi: ${studyStore.todayCount}/${studyStore.dailyGoal} risposte'
+        : 'Caricamento dei progressi…';
     final acc = answered == 0 ? '—' : (correct * 100 ~/ answered).toString() + '%';
     return Scaffold(
       appBar: AppBar(title: const Text('Oggi')),
@@ -159,16 +166,24 @@ class TodayPage extends StatelessWidget {
               gradient: const LinearGradient(colors:[Color(0xFF6250E6),Color(0xFF8C7CF3)]),
               borderRadius: BorderRadius.circular(32),
             ),
-            child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-              Text('Continua a conoscere il corpo umano',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.w900)),
-              SizedBox(height:14),
-              LinearProgressIndicator(value:.35,minHeight:11,backgroundColor:Colors.white24),
-              SizedBox(height:10),
-              Text('Obiettivo di oggi · anatomia + fisiologia + ripasso',style:TextStyle(color:Colors.white70)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
+              const Text('Continua a conoscere il corpo umano',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.w900)),
+              const SizedBox(height:14),
+              LinearProgressIndicator(
+                value:ready ? studyStore.dailyProgress : null,
+                minHeight:11,
+                backgroundColor:Colors.white24,
+                semanticsLabel:'Progresso giornaliero',
+                semanticsValue:ready ? '${(studyStore.dailyProgress*100).round()}%' : null,
+              ),
+              const SizedBox(height:10),
+              Text(goalLabel,style:const TextStyle(color:Colors.white)),
+              if(ready && completed)
+                const Text('Obiettivo raggiunto!',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w700)),
             ]),
           ),
           const SizedBox(height:18),
-          ActionCard(emoji:'⚡',title:'Quiz rapido',subtitle:'Domande miste da tutto il corpo umano',onTap:openStudy),
+          ActionCard(emoji:'⚡',title:'Inizia a studiare',subtitle:'Quiz rapido, ripasso e progressi',onTap:openStudy),
           const SizedBox(height:10),
           ActionCard(emoji:'🫀',title:'Fisiologia interattiva',subtitle:'9 processi spiegati passo-passo',onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const PhysiologyPage()))),
           const SizedBox(height:10),
