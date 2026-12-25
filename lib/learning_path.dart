@@ -226,36 +226,121 @@ const learningLessons = <LearningLesson>[
   ),
 ];
 
+// One queue per durable storage identity. Production uses the same queue
+// even when a LearningPathPage is disposed and another page is opened.
+class LearningPathWriteQueue {
+  Future<void> _tail=Future<void>.value();
+
+  Future<void> run(Future<void> Function() action){
+    final result=_tail.then((_)=>action());
+    _tail=result.then<void>((_) {},onError:(Object _,StackTrace __){});
+    return result;
+  }
+}
+
 class LearningPathStore extends ChangeNotifier {
   static const _key='edu01_learning_path_v1';
-  final Set<String> completed={};
+  static final _productionQueue=LearningPathWriteQueue();
+  final Future<String?> Function()? _read;
+  final Future<bool> Function(String)? _write;
+  final LearningPathWriteQueue _queue;
+  LearningPathStore({Future<String?> Function()? read, Future<bool> Function(String)? write,
+    LearningPathWriteQueue? writeQueue})
+      : _read=read, _write=write,
+        _queue=writeQueue??(read==null && write==null
+            ? _productionQueue : LearningPathWriteQueue());
+
+  final Set<String> _completed={};
+  Set<String> get completed=>Set.unmodifiable(_completed);
   bool initialized=false;
+  bool loadFailed=false;
+  bool _disposed=false;
+  Future<void>? _initializing;
 
-  Future<void> initialize() async {
+  Future<String?> _loadRaw() async {
+    if(_read!=null)return _read!();
     final prefs=await SharedPreferences.getInstance();
-    final raw=prefs.getString(_key);
-    if(raw!=null){
-      try{
-        final list=jsonDecode(raw);
-        if(list is List) completed.addAll(list.map((e)=>e.toString()));
-      }catch(_){}
+    await prefs.reload();
+    return prefs.getString(_key);
+  }
+
+  Set<String> _decode(String? raw) {
+    if(raw==null)return <String>{};
+    final list=jsonDecode(raw);
+    if(list is! List || list.any((e)=>e is! String)) {
+      throw const FormatException('Invalid learning path progress');
     }
-    initialized=true;
-    notifyListeners();
+    return list.cast<String>().toSet();
   }
 
-  Future<void> complete(String id) async {
-    completed.add(id);
-    final prefs=await SharedPreferences.getInstance();
-    await prefs.setString(_key,jsonEncode(completed.toList()));
-    notifyListeners();
+  Future<void> initialize() => _initializing ??= _initialize();
+  Future<void> _initialize() async {
+    try {
+      final loaded=_decode(await _loadRaw());
+      _completed..clear()..addAll(loaded);
+      initialized=true;
+      loadFailed=false;
+    } catch(_) {
+      loadFailed=true;
+    }
+    if(!_disposed)notifyListeners();
   }
 
-  bool isUnlocked(int index)=>index==0||completed.contains(learningLessons[index-1].id);
-  double get progress=>learningLessons.isEmpty?0:completed.length/learningLessons.length;
+  Future<void> retryInitialize() async {
+    if(!loadFailed)return;
+    _initializing=null;
+    loadFailed=false;
+    if(!_disposed)notifyListeners();
+    await initialize();
+  }
+
+  Future<void> complete(String id) {
+    return _queue.run(() async {
+      await initialize();
+      if(!initialized || loadFailed)throw StateError('Progress unavailable');
+      final index=learningLessons.indexWhere((lesson)=>lesson.id==id);
+      if(index<0)throw ArgumentError.value(id,'id');
+      // Reread durable data before each attempt so a retry never overwrites
+      // an unreadable or uncertain previous write.
+      final before=_decode(await _loadRaw());
+      if(index>0 && !before.contains(learningLessons[index-1].id)){
+        throw StateError('Lesson locked');
+      }
+      final staged={...before,id};
+      if(!before.contains(id)){
+        final encoded=jsonEncode(staged.toList());
+        bool confirmed=false;
+        try{
+          confirmed=await (_write!=null
+              ? _write!(encoded)
+              : (await SharedPreferences.getInstance()).setString(_key,encoded));
+        }catch(_){}
+        if(!confirmed){
+          // A plugin can return false or throw after writing. Publish only
+          // when a reload confirms the complete intended value.
+          final actual=_decode(await _loadRaw());
+          if(actual.length!=staged.length || !actual.containsAll(staged)){
+            throw StateError('Progress write not confirmed');
+          }
+        }
+      }
+      _completed..clear()..addAll(staged);
+      if(!_disposed)notifyListeners();
+    });
+  }
+
+  @override
+  void dispose(){
+    _disposed=true;
+    super.dispose();
+  }
+
+  bool isUnlocked(int index)=>index==0||_completed.contains(learningLessons[index-1].id);
+  double get progress=>learningLessons.isEmpty?0:
+      learningLessons.where((l)=>_completed.contains(l.id)).length/learningLessons.length;
   LearningLesson? get nextLesson {
     for(final l in learningLessons){
-      if(!completed.contains(l.id)) return l;
+      if(!_completed.contains(l.id)) return l;
     }
     return null;
   }
@@ -290,7 +375,15 @@ class _LearningPathPageState extends State<LearningPathPage> {
   @override
   Widget build(BuildContext context){
     if(!pathStore.initialized){
-      return const Scaffold(body:Center(child:CircularProgressIndicator()));
+      return Scaffold(
+        appBar:AppBar(title:const Text('Learning Path')),
+        body:Center(child:pathStore.loadFailed
+          ? Column(mainAxisSize:MainAxisSize.min,children:[
+              const Text('Impossibile leggere i progressi.'),
+              FilledButton(onPressed:pathStore.retryInitialize,child:const Text('Riprova')),
+            ])
+          : const CircularProgressIndicator()),
+      );
     }
     final next=pathStore.nextLesson;
     final weak=widget.studyStore.weakestCategory;
@@ -396,6 +489,25 @@ class _LearningLessonPageState extends State<LearningLessonPage> {
   int score=0;
   int? selected;
   bool answered=false;
+  bool saving=false;
+  bool saveFailed=false;
+
+  Future<void> _finish(bool passed) async {
+    if(saving)return;
+    if(!passed){
+      setState((){qIndex=0;score=0;selected=null;answered=false;});
+      return;
+    }
+    setState((){saving=true;saveFailed=false;});
+    try{
+      await widget.onPassed();
+      if(mounted && ModalRoute.of(context)?.isCurrent==true) Navigator.pop(context);
+    }catch(_){
+      if(mounted)setState(()=>saveFailed=true);
+    }finally{
+      if(mounted)setState(()=>saving=false);
+    }
+  }
 
   @override
   Widget build(BuildContext context){
@@ -457,19 +569,15 @@ class _LearningLessonPageState extends State<LearningLessonPage> {
             const SizedBox(height:12),
             Text(score.toString()+'/3',style:const TextStyle(fontSize:40,fontWeight:FontWeight.w900)),
             const SizedBox(height:8),
-            Text(passed?'Lezione completata.':'Servono almeno 2 risposte corrette.',textAlign:TextAlign.center),
+            Text(passed?'Checkpoint superato. Salva il progresso per continuare.':'Servono almeno 2 risposte corrette.',textAlign:TextAlign.center),
             const SizedBox(height:22),
+            if(saveFailed)...[
+              const Text('Salvataggio non confermato. Riprova senza perdere il risultato.',textAlign:TextAlign.center),
+              const SizedBox(height:8),
+            ],
             FilledButton(
-              onPressed:() async {
-                if(passed) await widget.onPassed();
-                if(!mounted)return;
-                if(passed){
-                  Navigator.pop(context);
-                }else{
-                  setState((){qIndex=0;score=0;selected=null;answered=false;});
-                }
-              },
-              child:Text(passed?'Continua il percorso':'Riprova'),
+              onPressed:saving?null:()=>_finish(passed),
+              child:Text(saving?'Salvataggio…':passed?'Continua il percorso':'Riprova'),
             ),
           ]),
         )),
