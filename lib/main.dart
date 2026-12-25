@@ -418,7 +418,7 @@ class _AtlasPageState extends State<AtlasPage> {
     AtlasLayerData(
       id:'skeleton', label:'Scheletro', emoji:'🦴',
       assetPath:'assets/anatomy/skeleton.svg',
-      credit:'Human body diagrams · Wikimedia Commons',
+      credit:'Human body diagrams · pubblico dominio',
       aspectRatio:.720,
       hotspots:[
         AtlasHotspot('Cranio','Scheletro assile','💀',.50,.085),
@@ -507,7 +507,7 @@ class _AtlasPageState extends State<AtlasPage> {
     AtlasLayerData(
       id:'nervous', label:'Nervi', emoji:'⚡',
       assetPath:'assets/anatomy/nervous.svg',
-      credit:'Medium69 / Jmarchn · Wikimedia Commons',
+      credit:'Medium69 / Jmarchn · CC BY-SA 4.0',
       aspectRatio:.456,
       hotspots:[
         AtlasHotspot('Cervello','Sistema nervoso centrale','🧠',.50,.08),

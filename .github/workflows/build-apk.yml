@@ -27,7 +27,7 @@ jobs:
         run: |
           flutter create --platforms=android --org com.riccardopinato --project-name edu_01 .
 
-      - name: Download licensed anatomy assets for offline bundle
+      - name: Download and verify anatomy assets for offline bundle
         run: |
           mkdir -p assets/anatomy
           curl -L --fail --retry 3 "https://commons.wikimedia.org/wiki/Special:Redirect/file/Internal_organs.svg" -o assets/anatomy/organs.svg
@@ -35,6 +35,7 @@ jobs:
           curl -L --fail --retry 3 "https://commons.wikimedia.org/wiki/Special:Redirect/file/Muscles_front_and_back.svg" -o assets/anatomy/muscles.svg
           curl -L --fail --retry 3 "https://commons.wikimedia.org/wiki/Special:Redirect/file/Nervous_system_diagram_unlabeled.svg" -o assets/anatomy/nervous.svg
           curl -L --fail --retry 3 "https://commons.wikimedia.org/wiki/Special:Redirect/file/Circulatory_System_it.svg" -o assets/anatomy/vascular.svg
+          sha256sum --strict -c release-kit/anatomy-assets.sha256
           ls -lh assets/anatomy
 
       - name: Get dependencies

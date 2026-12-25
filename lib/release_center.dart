@@ -8,6 +8,21 @@ import 'smart_study.dart';
 import 'learning_path.dart';
 import 'exam_pro.dart';
 
+const anatomyImageCredits = <String>[
+  'Internal organs.svg — Mikael Häggström · Pubblico dominio\n'
+      'https://commons.wikimedia.org/wiki/File:Internal_organs.svg',
+  'Human skeleton (svg template).svg — Human body diagrams · Pubblico dominio\n'
+      'https://commons.wikimedia.org/wiki/File:Human_skeleton_(svg_template).svg',
+  'Muscles front and back.svg — OpenStax, Tomáš Kebert e umimeto.org · CC BY-SA 4.0\n'
+      'https://commons.wikimedia.org/wiki/File:Muscles_front_and_back.svg',
+  'Nervous system diagram unlabeled.svg — Medium69 e Jmarchn · CC BY-SA 4.0\n'
+      'https://commons.wikimedia.org/wiki/File:Nervous_system_diagram_unlabeled.svg',
+  'Circulatory System it.svg — Mariana Ruiz Villarreal (LadyofHats), adattamento italiano P.gibellini · Pubblico dominio\n'
+      'https://commons.wikimedia.org/wiki/File:Circulatory_System_it.svg',
+];
+
+const anatomyCreativeCommonsLicense = 'https://creativecommons.org/licenses/by-sa/4.0/';
+
 class ReleaseCenterPage extends StatelessWidget {
   final StudyProgressStore studyStore;
   const ReleaseCenterPage({super.key,required this.studyStore});
@@ -84,13 +99,15 @@ class ReleaseCenterPage extends StatelessWidget {
         const SizedBox(height:20),
         const Text('Licenze tavole anatomiche',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900)),
         const SizedBox(height:8),
-        const Card(
+        Card(
           child:Padding(
-            padding:EdgeInsets.all(16),
-            child:Text(
-              'Le tavole anatomiche offline mantengono le attribuzioni mostrate direttamente nell’Atlante. '
-              'Gli asset provengono da Wikimedia Commons e includono contenuti in pubblico dominio e CC BY-SA.',
-              style:TextStyle(height:1.5),
+            padding:const EdgeInsets.all(16),
+            child:SelectableText(
+              '${anatomyImageCredits.join('\n\n')}\n\n'
+              'Licenza CC BY-SA 4.0: $anatomyCreativeCommonsLicense\n\n'
+              'I file SVG sono inclusi senza modifiche; i punti interattivi '
+              'sono sovrapposizioni dell’app.',
+              style:const TextStyle(height:1.5),
             ),
           ),
         ),
