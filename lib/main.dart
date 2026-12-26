@@ -1,7 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'atlas_favorites.dart';
 import 'histology.dart';
 import 'deep_dive.dart';
 import 'smart_study.dart';
@@ -332,7 +332,6 @@ class AtlasHotspot {
 }
 
 class _AtlasPageState extends State<AtlasPage> {
-  static const String _favoritesKey='edu01_atlas_favorites_v1';
   int layerIndex = 0;
   bool showLabels = true;
   bool studyMode = false;
@@ -343,14 +342,16 @@ class _AtlasPageState extends State<AtlasPage> {
   String? isolatedName;
   AtlasHotspot? studyTarget;
   String activeRegion='Intero';
-  final Set<String> favorites=<String>{};
+  final AtlasFavoritesStore _favoriteStore=AtlasFavoritesStore();
+  Set<String> get favorites=>_favoriteStore.favorites;
   final TransformationController _transform = TransformationController();
   Size _canvasSize = const Size(360, 600);
 
   @override
   void initState() {
     super.initState();
-    _loadFavorites();
+    _favoriteStore.addListener(_favoritesChanged);
+    _favoriteStore.reload();
     WidgetsBinding.instance.addPostFrameCallback((_){
       if(widget.initialRegion!=null){
         _applyRegion(widget.initialRegion!);
@@ -358,23 +359,8 @@ class _AtlasPageState extends State<AtlasPage> {
     });
   }
 
-  Future<void> _loadFavorites() async {
-    final prefs=await SharedPreferences.getInstance();
-    final saved=prefs.getStringList(_favoritesKey)??const <String>[];
-    if(!mounted)return;
-    setState(()=>favorites.addAll(saved));
-  }
-
-  Future<void> _toggleFavorite(String name) async {
-    setState(() {
-      if(favorites.contains(name)){
-        favorites.remove(name);
-      }else{
-        favorites.add(name);
-      }
-    });
-    final prefs=await SharedPreferences.getInstance();
-    await prefs.setStringList(_favoritesKey,favorites.toList()..sort());
+  void _favoritesChanged() {
+    if(mounted)setState((){});
   }
 
   void _focusFavorite(String name) {
@@ -653,6 +639,8 @@ class _AtlasPageState extends State<AtlasPage> {
 
   @override
   void dispose() {
+    _favoriteStore.removeListener(_favoritesChanged);
+    _favoriteStore.dispose();
     _transform.dispose();
     super.dispose();
   }
@@ -792,7 +780,15 @@ class _AtlasPageState extends State<AtlasPage> {
               )).toList(),
             ),
           ),
-        if(favorites.isNotEmpty)
+        if(_favoriteStore.failed)
+          TextButton.icon(
+            onPressed:_favoriteStore.busy?null:()=>_favoriteStore.reload(),
+            icon:const Icon(Icons.sync_problem),
+            label:const Text('Preferiti non verificati · Rileggi'),
+          )
+        else if(!_favoriteStore.ready)
+          const LinearProgressIndicator(minHeight:2)
+        else if(favorites.isNotEmpty)
           SizedBox(
             height:42,
             child:ListView(
@@ -930,11 +926,7 @@ class _AtlasPageState extends State<AtlasPage> {
                 spacing:8,
                 runSpacing:8,
                 children:[
-                  OutlinedButton.icon(
-                    onPressed:()=>_toggleFavorite(h.name),
-                    icon:Icon(favorites.contains(h.name)?Icons.star:Icons.star_border),
-                    label:Text(favorites.contains(h.name)?'Preferito':'Aggiungi ai preferiti'),
-                  ),
+                  AtlasFavoriteButton(store:_favoriteStore,name:h.name),
                   OutlinedButton.icon(
                     onPressed:(){
                       Navigator.pop(sheet);

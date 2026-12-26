@@ -13,6 +13,7 @@ import 'package:edu_01/smart_study.dart';
 import 'package:edu_01/release_center.dart';
 
 import 'catalog_search_performance_fixture.dart';
+import 'package:edu_01/atlas_favorites.dart';
 
 void main() {
   registerCatalogSearchPerformanceFixtureTests();
@@ -498,6 +499,137 @@ void main() {
     expect(store.todayCount,1);
     expect(store.xp,2);
   });
+  test('Atlas favorites cannot write before durable initialization and preserve legacy ids', () async {
+    final firstRead=Completer<List<String>?>();
+    List<String> stored=['legacy-name','Cranio'];
+    var reads=0,writes=0;
+    final store=AtlasFavoritesStore(read:() async {
+      if(++reads==1)return firstRead.future;
+      return List.of(stored);
+    },write:(value) async {writes++;stored=List.of(value);return true;});
+    addTearDown(store.dispose);
+    final loading=store.reload();
+    expect(store.busy,isTrue);
+    expect(await store.setFavorite('Cuore',true),isFalse);
+    expect(writes,0);
+    firstRead.complete(List.of(stored));
+    expect(await loading,isTrue);
+    expect(store.favorites,{'legacy-name','Cranio'});
+    expect(await store.setFavorite('Cuore',true),isTrue);
+    expect(store.favorites,{'legacy-name','Cranio','Cuore'});
+    expect(stored,['Cranio','Cuore','legacy-name']);
+    expect(writes,1);
+    expect(await store.setFavorite('Cuore',true),isTrue);
+    expect(writes,1);
+    final unreadable=AtlasFavoritesStore(read:() async=>throw StateError('invalid preference'),
+      write:(_) async {writes++;return true;});
+    addTearDown(unreadable.dispose);
+    expect(await unreadable.reload(),isFalse);
+    expect(unreadable.ready,isFalse);
+    expect(await unreadable.setFavorite('Cuore',true),isFalse);
+    expect(writes,1);
+  });
+
+  test('Atlas favorites false or thrown outcomes require exact readback and explicit reload', () async {
+    List<String> stored=['Cranio'];
+    var writes=0,mode=0;
+    final store=AtlasFavoritesStore(read:() async=>List.of(stored),write:(value) async {
+      writes++;
+      if(mode==0)return false;
+      if(mode==1){stored=List.of(value);throw StateError('committed but threw');}
+      if(mode==2){stored=List.of(value);return false;}
+      stored=['unexpected-legacy'];return true;
+    });
+    addTearDown(store.dispose);
+    expect(await store.reload(),isTrue);
+    expect(await store.setFavorite('Cuore',true),isFalse);
+    expect(store.failed,isTrue);
+    expect(store.favorites,{'Cranio'});
+    expect(await store.setFavorite('Fegato',true),isFalse);
+    expect(writes,1);
+    expect(await store.reload(),isTrue);
+    mode=1;
+    expect(await store.setFavorite('Cuore',true),isTrue);
+    expect(store.favorites,{'Cranio','Cuore'});
+    mode=2;
+    expect(await store.setFavorite('Fegato',true),isTrue);
+    expect(store.favorites,{'Cranio','Cuore','Fegato'});
+    mode=3;
+    expect(await store.setFavorite('Cranio',false),isFalse);
+    expect(store.favorites,{'Cranio','Cuore','Fegato'});
+    expect(store.failed,isTrue);
+    expect(await store.setFavorite('Cuore',false),isFalse);
+    expect(writes,4);
+    expect(await store.reload(),isTrue);
+    expect(store.favorites,{'unexpected-legacy'});
+  });
+
+  test('Atlas favorites serializes concurrent pages and reopen without losing other names', () async {
+    final queue=LearningPathWriteQueue();
+    final entered=Completer<void>(), release=Completer<void>();
+    List<String> stored=['legacy-name'];
+    var writes=0;
+    Future<List<String>?> read() async=>List.of(stored);
+    Future<bool> write(List<String> value) async {
+      writes++;
+      if(writes==1){entered.complete();await release.future;}
+      stored=List.of(value);return true;
+    }
+    final first=AtlasFavoritesStore(read:read,write:write,writeQueue:queue);
+    final second=AtlasFavoritesStore(read:read,write:write,writeQueue:queue);
+    final reopened=AtlasFavoritesStore(read:read,write:write,writeQueue:queue);
+    addTearDown(second.dispose);addTearDown(reopened.dispose);
+    await first.reload();await second.reload();
+    final a=first.setFavorite('Cranio',true);
+    await entered.future;
+    final b=second.setFavorite('Cuore',true);
+    first.dispose();
+    final c=reopened.reload();
+    release.complete();
+    expect(await a,isTrue);expect(await b,isTrue);expect(await c,isTrue);
+    expect(stored,['Cranio','Cuore','legacy-name']);
+    expect(reopened.favorites,{'legacy-name','Cranio','Cuore'});
+    expect(await second.setFavorite('Cuore',true),isTrue);
+    expect(writes,2);
+  });
+
+  testWidgets('Atlas favorite sheet reflects only confirmed state and requires reload after failure', (tester) async {
+    List<String> stored=[];
+    final entered=Completer<void>(), release=Completer<void>();
+    var writes=0;
+    final store=AtlasFavoritesStore(read:() async=>List.of(stored),write:(value) async {
+      writes++;
+      if(writes==1){entered.complete();await release.future;stored=List.of(value);return true;}
+      return false;
+    });
+    addTearDown(store.dispose);
+    await store.reload();
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Builder(builder:(context)=>
+      TextButton(onPressed:()=>showModalBottomSheet<void>(context:context,builder:(_)=>
+        SafeArea(child:AtlasFavoriteButton(store:store,name:'Cuore'))),child:const Text('Apri'))))));
+    await tester.tap(find.text('Apri'));await tester.pumpAndSettle();
+    final action=find.byKey(const ValueKey('atlas-favorite-action'));
+    expect(find.text('Aggiungi ai preferiti'),findsOneWidget);
+    await tester.tap(action);await tester.pump();
+    await entered.future;
+    expect(find.text('Salvataggio…'),findsOneWidget);
+    expect(tester.widget<OutlinedButton>(action).onPressed,isNull);
+    expect(store.favorites,isEmpty);
+    release.complete();await tester.pumpAndSettle();
+    expect(find.text('Preferito'),findsOneWidget);
+    expect(stored,['Cuore']);
+    await tester.tap(action);await tester.pumpAndSettle();
+    expect(find.text('Preferiti non verificati'),findsOneWidget);
+    expect(tester.widget<OutlinedButton>(action).onPressed,isNull);
+    expect(store.favorites,{'Cuore'});
+    await tester.tap(find.byKey(const ValueKey('atlas-favorite-reload')));await tester.pumpAndSettle();
+    expect(find.text('Preferito'),findsOneWidget);
+    expect(writes,2);
+    expect(stored,['Cuore']);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test('uncertain write readback confirms exact state or blocks ambiguous writes', () async {
     String? durable;
     var writes=0;
