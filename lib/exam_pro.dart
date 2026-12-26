@@ -238,6 +238,7 @@ class _ExamProSessionState extends State<ExamProSession> {
   bool finished=false;
   bool submitting=false,saveFailed=false,exitDialogOpen=false;
   Future<bool>? examSave;
+  DialogRoute<bool>? _exitRoute;
 
   @override
   void initState(){
@@ -354,6 +355,11 @@ class _ExamProSessionState extends State<ExamProSession> {
       catch(_){return false;}
     });
     setState((){examSave=saved;finished=true;});
+    final route=_exitRoute;
+    final navigator=route?.navigator;
+    if(route!=null&&route.isActive&&navigator!=null){
+      navigator.removeRoute(route);
+    }
   }
 
   Widget _result(BuildContext context){
@@ -373,6 +379,8 @@ class _ExamProSessionState extends State<ExamProSession> {
           const SizedBox(height:12),
           Text(percent.toString()+'%',textAlign:TextAlign.center,style:const TextStyle(fontSize:46,fontWeight:FontWeight.w900)),
           Text(score.toString()+' corrette su '+denominator.toString(),textAlign:TextAlign.center),
+          if(remainingSeconds==0)
+            const Text('Tempo scaduto.',textAlign:TextAlign.center),
           if(answered<denominator)
             Padding(
               padding:const EdgeInsets.only(top:8),
@@ -411,8 +419,10 @@ class _ExamProSessionState extends State<ExamProSession> {
   Future<void> _confirmExit() async {
     if(submitting||finished||exitDialogOpen)return;
     exitDialogOpen=true;
-    final exit=await showDialog<bool>(
+    final navigator=Navigator.of(context,rootNavigator:true);
+    final route=DialogRoute<bool>(
       context:context,
+      themes:InheritedTheme.capture(from:context,to:navigator.context),
       builder:(dialog)=>AlertDialog(
         title:const Text('Uscire dall’esame?'),
         content:const Text('Le risposte già registrate restano nei progressi; l’esame interrotto non avrà un risultato finale.'),
@@ -422,8 +432,14 @@ class _ExamProSessionState extends State<ExamProSession> {
         ],
       ),
     );
+    _exitRoute=route;
+    final exit=await navigator.push(route);
+    _exitRoute=null;
     exitDialogOpen=false;
-    if(exit==true&&mounted&&!finished&&!submitting)Navigator.pop(context);
+    if(exit==true&&mounted&&!finished&&!submitting){
+      timer?.cancel();
+      Navigator.pop(context);
+    }
   }
 }
 

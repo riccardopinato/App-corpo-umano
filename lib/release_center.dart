@@ -8,12 +8,22 @@ import 'smart_study.dart';
 import 'learning_path.dart';
 import 'exam_pro.dart';
 
-class ReleaseCenterPage extends StatelessWidget {
+class ReleaseCenterPage extends StatefulWidget {
   final StudyProgressStore studyStore;
   const ReleaseCenterPage({super.key,required this.studyStore});
 
   @override
-  Widget build(BuildContext context)=>Scaffold(
+  State<ReleaseCenterPage> createState()=>_ReleaseCenterPageState();
+}
+
+class _ReleaseCenterPageState extends State<ReleaseCenterPage> {
+  bool resetting=false;
+  StudyProgressStore get studyStore=>widget.studyStore;
+
+  @override
+  Widget build(BuildContext context)=>AnimatedBuilder(
+    animation:studyStore,
+    builder:(context,_)=>Scaffold(
     appBar:AppBar(title:const Text('Release Center')),
     body:ListView(
       padding:const EdgeInsets.fromLTRB(18,6,18,32),
@@ -73,9 +83,9 @@ class ReleaseCenterPage extends StatelessWidget {
               SizedBox(
                 width:double.infinity,
                 child:OutlinedButton.icon(
-                  onPressed:()=>_confirmReset(context),
+                  onPressed:resetting?null:()=>_confirmReset(context),
                   icon:const Icon(Icons.restart_alt),
-                  label:const Text('Azzera progressi Smart Study'),
+                  label:Text(resetting?'Azzeramento in corso…':'Azzera progressi Smart Study'),
                 ),
               ),
             ]),
@@ -96,25 +106,37 @@ class ReleaseCenterPage extends StatelessWidget {
         ),
       ],
     ),
+    ),
   );
 
   Future<void> _confirmReset(BuildContext context) async {
-    final confirmed=await showDialog<bool>(
-      context:context,
-      builder:(dialog)=>AlertDialog(
-        title:const Text('Azzerare i progressi?'),
-        content:const Text('Verranno cancellati XP, streak, cronologia delle risposte, mastery e programmazione del ripasso.'),
-        actions:[
-          TextButton(onPressed:()=>Navigator.pop(dialog,false),child:const Text('Annulla')),
-          FilledButton(onPressed:()=>Navigator.pop(dialog,true),child:const Text('Azzera')),
-        ],
-      ),
-    );
-    if(confirmed==true){
-      await studyStore.reset();
-      if(context.mounted){
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Progressi Smart Study azzerati.')));
+    if(resetting)return;
+    setState(()=>resetting=true);
+    try{
+      final confirmed=await showDialog<bool>(
+        context:context,
+        builder:(dialog)=>AlertDialog(
+          title:const Text('Azzerare i progressi?'),
+          content:const Text('Verranno cancellati XP, streak, cronologia delle risposte, mastery e programmazione del ripasso.'),
+          actions:[
+            TextButton(onPressed:()=>Navigator.pop(dialog,false),child:const Text('Annulla')),
+            FilledButton(onPressed:()=>Navigator.pop(dialog,true),child:const Text('Azzera')),
+          ],
+        ),
+      );
+      if(!mounted||confirmed!=true)return;
+      try{
+        await studyStore.reset();
+        if(context.mounted){
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Progressi Smart Study azzerati.')));
+        }
+      }catch(_){
+        if(context.mounted){
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Azzeramento non confermato. I progressi visualizzati non sono cambiati.')));
+        }
       }
+    }finally{
+      if(mounted)setState(()=>resetting=false);
     }
   }
 }
@@ -128,7 +150,7 @@ class _ReleaseMetric extends StatelessWidget {
     child:ListTile(
       leading:Text(icon,style:const TextStyle(fontSize:29)),
       title:Text(label,style:const TextStyle(fontWeight:FontWeight.w900)),
-      trailing:Text(value,style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w800)),
+      subtitle:Text(value,style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w800)),
     ),
   );
 }
