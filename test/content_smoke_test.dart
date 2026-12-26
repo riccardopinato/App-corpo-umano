@@ -174,21 +174,75 @@ void main() {
     for(final q in lesson.checkpoint){
       await tester.tap(find.text(q.answers[q.correct]));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton,'Continua'));
+      final advance=tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Continua')).onPressed!;
+      advance();advance();
       await tester.pumpAndSettle();
     }
-    final tap=tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Continua il percorso')).onPressed!;
-    tap();tap();
-    await tester.pump();
     expect(calls,1);
     expect(find.text('Salvataggio…'),findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Salvataggio…')).onPressed,isNull);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Checkpoint superato.'),findsOneWidget);
     result.complete();
     await tester.pumpAndSettle();
     expect(find.text('Salvataggio non confermato. Riprova senza perdere il risultato.'),findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Salvataggio non confermato. Riprova senza perdere il risultato.'),findsOneWidget);
+    await tester.tap(find.text('Esci senza salvare'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Annulla'));
+    await tester.pumpAndSettle();
+    expect(calls,1);
+    final retry=tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Riprova il salvataggio')).onPressed!;
+    retry();retry();
+    await tester.pumpAndSettle();
+    expect(calls,2);
+    expect(find.text('Checkpoint superato. Progresso salvato.'),findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton,'Continua il percorso'));
     await tester.pumpAndSettle();
     expect(calls,2);
     expect(find.text('Apri lezione'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('Learning Path saves automatically and back preserves reopened progress', (tester) async {
+    final lesson=learningLessons.first;
+    String? stored;
+    var writes=0;
+    final store=LearningPathStore(read:() async=>stored,write:(value) async{
+      writes++;stored=value;return true;
+    });
+    await store.initialize();
+    await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>Scaffold(
+      body:FilledButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(
+        builder:(_)=>LearningLessonPage(lesson:lesson,onPassed:()=>store.complete(lesson.id)))),
+        child:const Text('Apri lezione')),
+    ))));
+    await tester.tap(find.text('Apri lezione'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Checkpoint'),200);
+    await tester.tap(find.text('Checkpoint'));
+    await tester.pumpAndSettle();
+    for(final q in lesson.checkpoint){
+      await tester.tap(find.text(q.answers[q.correct]));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton,'Continua'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Checkpoint superato. Progresso salvato.'),findsOneWidget);
+    expect(writes,1);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Apri lezione'),findsOneWidget);
+    store.dispose();
+    final reopened=LearningPathStore(read:() async=>stored);
+    await reopened.initialize();
+    expect(reopened.completed,{lesson.id});
+    expect(reopened.isUnlocked(1),isTrue);
+    expect(writes,1);
+    reopened.dispose();
     expect(tester.takeException(),isNull);
   });
 

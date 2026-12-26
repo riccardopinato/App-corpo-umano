@@ -491,21 +491,56 @@ class _LearningLessonPageState extends State<LearningLessonPage> {
   bool answered=false;
   bool saving=false;
   bool saveFailed=false;
+  bool saved=false;
+  bool confirmingExit=false;
 
-  Future<void> _finish(bool passed) async {
-    if(saving)return;
-    if(!passed){
-      setState((){qIndex=0;score=0;selected=null;answered=false;});
-      return;
-    }
+  Future<void> _savePassed() async {
+    if(!mounted || saving || saved || qIndex!=widget.lesson.checkpoint.length || score<2)return;
     setState((){saving=true;saveFailed=false;});
     try{
       await widget.onPassed();
-      if(mounted && ModalRoute.of(context)?.isCurrent==true) Navigator.pop(context);
+      if(mounted)setState(()=>saved=true);
     }catch(_){
       if(mounted)setState(()=>saveFailed=true);
     }finally{
       if(mounted)setState(()=>saving=false);
+    }
+  }
+
+  void _advance(int expectedIndex){
+    if(!mounted || qIndex!=expectedIndex || !answered)return;
+    setState((){qIndex++;selected=null;answered=false;});
+    if(qIndex==widget.lesson.checkpoint.length && score>=2){
+      _savePassed();
+    }
+  }
+
+  void _finishResult(bool passed){
+    if(!mounted || saving || confirmingExit || qIndex!=widget.lesson.checkpoint.length)return;
+    if(!passed){
+      setState((){qIndex=0;score=0;selected=null;answered=false;});
+    }else if(saved){
+      if(ModalRoute.of(context)?.isCurrent==true) Navigator.pop(context);
+    }else if(saveFailed){
+      _savePassed();
+    }
+  }
+
+  Future<void> _discardResult() async {
+    if(!mounted || saving || saved || !saveFailed || confirmingExit)return;
+    setState(()=>confirmingExit=true);
+    try{
+      final discard=await showDialog<bool>(context:context,builder:(dialogContext)=>AlertDialog(
+        title:const Text('Uscire senza salvare?'),
+        content:const Text('Il risultato di questo checkpoint potrebbe non essere stato registrato.'),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:const Text('Annulla')),
+          TextButton(onPressed:()=>Navigator.pop(dialogContext,true),child:const Text('Esci')),
+        ],
+      ));
+      if(discard==true && mounted && ModalRoute.of(context)?.isCurrent==true) Navigator.pop(context);
+    }finally{
+      if(mounted)setState(()=>confirmingExit=false);
     }
   }
 
@@ -560,7 +595,9 @@ class _LearningLessonPageState extends State<LearningLessonPage> {
 
     if(qIndex>=l.checkpoint.length){
       final passed=score>=2;
-      return Scaffold(
+      return PopScope(
+        canPop:!passed || saved,
+        child:Scaffold(
         appBar:AppBar(title:const Text('Checkpoint')),
         body:Center(child:Padding(
           padding:const EdgeInsets.all(28),
@@ -569,21 +606,23 @@ class _LearningLessonPageState extends State<LearningLessonPage> {
             const SizedBox(height:12),
             Text(score.toString()+'/3',style:const TextStyle(fontSize:40,fontWeight:FontWeight.w900)),
             const SizedBox(height:8),
-            Text(passed?'Checkpoint superato. Salva il progresso per continuare.':'Servono almeno 2 risposte corrette.',textAlign:TextAlign.center),
+            Text(passed?(saved?'Checkpoint superato. Progresso salvato.':'Checkpoint superato.'):'Servono almeno 2 risposte corrette.',textAlign:TextAlign.center),
             const SizedBox(height:22),
             if(saveFailed)...[
               const Text('Salvataggio non confermato. Riprova senza perdere il risultato.',textAlign:TextAlign.center),
               const SizedBox(height:8),
             ],
             FilledButton(
-              onPressed:saving?null:()=>_finish(passed),
-              child:Text(saving?'Salvataggio…':passed?'Continua il percorso':'Riprova'),
+              onPressed:saving || confirmingExit?null:()=>_finishResult(passed),
+              child:Text(saving?'Salvataggio…':passed?(saved?'Continua il percorso':'Riprova il salvataggio'):'Riprova'),
             ),
+            if(saveFailed)TextButton(onPressed:confirmingExit?null:_discardResult,child:const Text('Esci senza salvare')),
           ]),
         )),
-      );
+      ));
     }
 
+    final expectedIndex=qIndex;
     final q=l.checkpoint[qIndex];
     return Scaffold(
       appBar:AppBar(title:const Text('Checkpoint')),
@@ -606,7 +645,10 @@ class _LearningLessonPageState extends State<LearningLessonPage> {
                 borderRadius:BorderRadius.circular(18),
                 child:ListTile(
                   title:Text(q.answers[i],style:const TextStyle(fontWeight:FontWeight.w700)),
-                  onTap:answered?null:()=>setState((){selected=i;answered=true;if(i==q.correct)score++;}),
+                  onTap:answered?null:(){
+                    if(!mounted || qIndex!=expectedIndex || answered)return;
+                    setState((){selected=i;answered=true;if(i==q.correct)score++;});
+                  },
                 ),
               );
             },
@@ -615,7 +657,7 @@ class _LearningLessonPageState extends State<LearningLessonPage> {
             Text(q.explanation),
             const SizedBox(height:12),
             SizedBox(width:double.infinity,child:FilledButton(
-              onPressed:()=>setState((){qIndex++;selected=null;answered=false;}),
+              onPressed:()=>_advance(expectedIndex),
               child:const Text('Continua'),
             )),
           ],
