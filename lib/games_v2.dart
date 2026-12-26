@@ -235,7 +235,7 @@ class _MemoryCardData {
 
 class _MemoryGamePageState extends State<MemoryGamePage> {
   late List<_MemoryCardData> cards;
-  int? first;
+  int? first, second;
   bool locked = false;
   int moves = 0, matches = 0;
 
@@ -259,7 +259,7 @@ class _MemoryGamePageState extends State<MemoryGamePage> {
       return;
     }
     final a = first!;
-    setState(() { locked = true; moves++; });
+    setState(() { second = index; locked = true; moves++; });
     if(cards[a].id == cards[index].id){
       await Future<void>.delayed(const Duration(milliseconds: 250));
       if(!mounted) return;
@@ -268,12 +268,13 @@ class _MemoryGamePageState extends State<MemoryGamePage> {
         cards[index].matched = true;
         matches++;
         first = null;
+        second = null;
         locked = false;
       });
     } else {
       await Future<void>.delayed(const Duration(milliseconds: 700));
       if(!mounted) return;
-      setState(() { first = null; locked = false; });
+      setState(() { first = null; second = null; locked = false; });
     }
   }
 
@@ -289,7 +290,7 @@ class _MemoryGamePageState extends State<MemoryGamePage> {
           itemCount: cards.length,
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 8, mainAxisSpacing: 8, childAspectRatio: .88),
           itemBuilder: (_, i) {
-            final visible = cards[i].matched || first == i;
+            final visible = cards[i].matched || first == i || second == i;
             return InkWell(
               borderRadius: BorderRadius.circular(18),
               onTap:()=>_tap(i),

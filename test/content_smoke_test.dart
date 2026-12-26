@@ -15,6 +15,38 @@ import 'catalog_search_performance_fixture.dart';
 
 void main() {
   registerCatalogSearchPerformanceFixtureTests();
+  testWidgets('Memory reveals both selected cards and blocks a third until resolution', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(home: MemoryGamePage()));
+    final hidden = find.text('?');
+    expect(hidden, findsNWidgets(12));
+    await tester.tap(hidden.first);
+    await tester.pump();
+    expect(hidden, findsNWidgets(11));
+    final firstLabel = gameItems.singleWhere(
+      (item) => find.text(item.name).evaluate().isNotEmpty,
+    ).name;
+    await tester.tap(hidden.first);
+    await tester.pump();
+    // Must reveal the second label immediately, even if the pair differs.
+    expect(hidden, findsNWidgets(10));
+    final isMatch = find.text(firstLabel).evaluate().length == 2;
+    expect(find.text('Mosse 1'), findsOneWidget);
+    expect(find.text('0 pt'), findsOneWidget);
+    await tester.tap(hidden.first);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(hidden, findsNWidgets(10));
+    expect(find.text('Mosse 1'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 700));
+    // Both stay visible after a match, or both hide after a mismatch.
+    expect(hidden, findsNWidgets(isMatch ? 10 : 12));
+    expect(find.text(isMatch ? '100 pt' : '0 pt'), findsOneWidget);
+    await tester.tap(hidden.first);
+    await tester.pump();
+    expect(hidden, findsNWidgets(isMatch ? 9 : 11));
+    expect(tester.takeException(), isNull);
+  });
   test('Learning Path never unlocks after an unconfirmed write', () async {
     String? stored;
     var fail=true;
