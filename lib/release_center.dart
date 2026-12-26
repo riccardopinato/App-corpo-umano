@@ -150,7 +150,7 @@ class _ReleaseMetric extends StatelessWidget {
     child:ListTile(
       leading:Text(icon,style:const TextStyle(fontSize:29)),
       title:Text(label,style:const TextStyle(fontWeight:FontWeight.w900)),
-      trailing:Text(value,style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w800)),
+      subtitle:Text(value,style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w800)),
     ),
   );
 }
