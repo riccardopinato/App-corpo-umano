@@ -277,8 +277,12 @@ class StudyProgressStore extends ChangeNotifier {
     return studyQuestionBank.where((q)=>(attempts[q.id]??0)>0&&(dueMillis[q.id]??0)<=now).toList();
   }
 
-  List<StudyQuestionV2> get wrongQuestions {
-    final list=studyQuestionBank.where((q)=>(attempts[q.id]??0)>(correct[q.id]??0)).toList();
+  List<StudyQuestionV2> get wrongQuestions => wrongQuestionsFor(studyQuestionBank);
+
+  // The consumer provides its actual question pool; default Smart Study
+  // behavior stays limited to its existing authored bank.
+  List<StudyQuestionV2> wrongQuestionsFor(Iterable<StudyQuestionV2> questions) {
+    final list=questions.where((q)=>(attempts[q.id]??0)>(correct[q.id]??0)).toList();
     list.sort((a,b)=>errorRate(b).compareTo(errorRate(a)));
     return list;
   }
@@ -289,8 +293,8 @@ class StudyProgressStore extends ChangeNotifier {
     return 1-(correct[q.id]??0)/a;
   }
 
-  int masteryFor(String category){
-    final qs=studyQuestionBank.where((q)=>q.category==category);
+  int masteryFor(String category,{Iterable<StudyQuestionV2> questions=studyQuestionBank}){
+    final qs=questions.where((q)=>q.category==category);
     int a=0,c=0;
     for(final q in qs){a+=attempts[q.id]??0;c+=correct[q.id]??0;}
     return a==0?0:(c*100/a).round();
