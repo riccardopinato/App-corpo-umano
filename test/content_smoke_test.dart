@@ -10,6 +10,7 @@ import 'package:edu_01/histology.dart';
 import 'package:edu_01/learning_path.dart';
 import 'package:edu_01/exam_pro.dart';
 import 'package:edu_01/smart_study.dart';
+import 'package:edu_01/release_center.dart';
 
 import 'catalog_search_performance_fixture.dart';
 
@@ -332,6 +333,51 @@ void main() {
     expect(find.textContaining('Salvataggio non confermato'),findsOneWidget);
     tap();await tester.pump();expect(store.recorded,['synthetic']);
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton,'Risultato')).onPressed,isNull);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('Release Center reset handles failure and repaints confirmed progress', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var writes=0;
+    Completer<bool>? gate;
+    final store=StudyProgressStore(writeString:(key,value) async {
+      writes++;
+      return gate==null?true:await gate!.future;
+    });
+    addTearDown(store.dispose);
+    await store.recordAnswer(_question,true);
+    await tester.pumpWidget(MaterialApp(home:ReleaseCenterPage(studyStore:store)));
+    final button=find.text('Azzera progressi Smart Study');
+    await tester.scrollUntilVisible(button, 400);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    gate=Completer<bool>();
+    await tester.tap(find.text('Azzera'));
+    await tester.pumpAndSettle();
+    expect(writes,2);
+    expect(tester.widget<OutlinedButton>(find.ancestor(of:find.text('Azzeramento in corso…'),matching:find.byWidgetPredicate((widget)=>widget is OutlinedButton)).first).onPressed,isNull);
+    expect(store.xp,10);
+    gate!.complete(false);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(),isNull);
+    expect(find.text('Azzeramento non confermato. I progressi visualizzati non sono cambiati.'),findsOneWidget);
+    expect(store.xp,10);
+    expect(button,findsOneWidget);
+    await tester.pump(const Duration(seconds:5));
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    gate=Completer<bool>();
+    await tester.tap(find.text('Azzera'));
+    await tester.pumpAndSettle();
+    expect(writes,3);
+    gate!.complete(true);
+    await tester.pumpAndSettle();
+    expect(store.xp,0);
+    expect(find.text('Progressi Smart Study azzerati.'),findsOneWidget);
+    final statRow=find.ancestor(of:find.text('XP'),matching:find.byType(Row)).first;
+    expect(find.descendant(of:statRow,matching:find.text('10')),findsNothing);
+    expect(find.descendant(of:statRow,matching:find.text('0')),findsNWidgets(2));
     expect(tester.takeException(),isNull);
   });
   test('real progress store does not silently accept false write outcomes', () async {
