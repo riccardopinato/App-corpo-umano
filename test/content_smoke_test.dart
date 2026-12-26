@@ -258,6 +258,47 @@ void main() {
     expect(ExamQuestionFactory.buildPool().length, greaterThanOrEqualTo(100));
   });
 
+  test('ExamPro analysis includes already recorded generated questions without widening Smart Study', () async {
+    final pool=ExamQuestionFactory.buildPool();
+    final expanded=pool.firstWhere((q)=>q.id.startsWith('auto_content_'));
+    final histology=pool.firstWhere((q)=>q.id.startsWith('auto_histology_'));
+    final store=StudyProgressStore(writeString:(key,value) async=>true);
+    addTearDown(store.dispose);
+    await store.recordAnswer(expanded,false);
+    await store.recordAnswer(expanded,true);
+    await store.recordAnswer(histology,false);
+    expect(store.wrongQuestionsFor(pool).map((q)=>q.id),[histology.id,expanded.id]);
+    expect(store.wrongQuestions,isEmpty);
+    expect(store.masteryFor(expanded.category,questions:pool),50);
+    expect(store.masteryFor(expanded.category),0);
+    expect(store.masteryFor(histology.category,questions:pool),0);
+  });
+
+  testWidgets('ExamPro reflects confirmed history and reopens generated question from Error Notebook', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1100));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final pool=ExamQuestionFactory.buildPool();
+    final generated=pool.firstWhere((q)=>q.id.startsWith('auto_histology_'));
+    final store=StudyProgressStore(writeString:(key,value) async=>true);
+    addTearDown(store.dispose);
+    await tester.pumpWidget(MaterialApp(home:ExamProPage(store:store)));
+    await tester.scrollUntilVisible(find.text('Nessun esame completato'),300);
+    expect(find.text('Nessun esame completato'),findsOneWidget);
+    await store.recordAnswer(generated,false);
+    await store.recordExam(67);
+    await tester.pumpAndSettle();
+    expect(find.text('Nessun esame completato'),findsNothing);
+    expect(find.text('67%'),findsWidgets);
+    final notebook=find.text('Error Notebook');
+    await tester.scrollUntilVisible(notebook,500,maxScrolls:50);
+    await tester.tap(notebook);
+    await tester.pumpAndSettle();
+    final quiz=tester.widget<StudyQuizSession>(find.byType(StudyQuizSession));
+    expect(quiz.questions.map((q)=>q.id),[generated.id]);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test('expanded catalog includes all major v0.24 families', () {
     final types = expandedContent.map((e) => e.type).toSet();
     expect(types.contains(ExpandedContentType.muscle), isTrue);
