@@ -82,8 +82,11 @@ class _ExamProPageState extends State<ExamProPage> {
   }
 
   @override
-  Widget build(BuildContext context){
+  Widget build(BuildContext context)=>AnimatedBuilder(
+    animation:widget.store,
+    builder:(context,_){
     final available=category==null?pool.length:pool.where((q)=>q.category==category).length;
+    final wrongQuestions=widget.store.wrongQuestionsFor(pool);
     return Scaffold(
       appBar:AppBar(title:const Text('Exam & Study Pro')),
       body:ListView(
@@ -181,30 +184,31 @@ class _ExamProPageState extends State<ExamProPage> {
           const SizedBox(height:20),
           const Text('Analisi per categoria',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
           const SizedBox(height:8),
-          ...widget.store.categories.map((c)=>Card(
+          ...categories.map((c)=>Card(
             margin:const EdgeInsets.only(bottom:6),
             child:ListTile(
               title:Text(c,style:const TextStyle(fontWeight:FontWeight.w800)),
-              subtitle:LinearProgressIndicator(value:widget.store.masteryFor(c)/100,minHeight:6,borderRadius:BorderRadius.circular(20)),
-              trailing:Text(widget.store.masteryFor(c).toString()+'%',style:const TextStyle(fontWeight:FontWeight.w900)),
+              subtitle:LinearProgressIndicator(value:widget.store.masteryFor(c,questions:pool)/100,minHeight:6,borderRadius:BorderRadius.circular(20)),
+              trailing:Text(widget.store.masteryFor(c,questions:pool).toString()+'%',style:const TextStyle(fontWeight:FontWeight.w900)),
             ),
           )),
           const SizedBox(height:20),
-          if(widget.store.wrongQuestions.isNotEmpty)
+          if(wrongQuestions.isNotEmpty)
             ActionCardV2(
               emoji:'📕',
               title:'Error Notebook',
-              subtitle:widget.store.wrongQuestions.length.toString()+' errori registrati · sessione automatica',
+              subtitle:wrongQuestions.length.toString()+' errori registrati · sessione automatica',
               onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>StudyQuizSession(
                 store:widget.store,
-                questions:widget.store.wrongQuestions.take(30).toList(),
+                questions:wrongQuestions.take(30).toList(),
                 title:'Error Notebook',
               ))),
             ),
         ],
       ),
     );
-  }
+    },
+  );
 
   Duration _timeFor(int count){
     if(count<=10)return const Duration(minutes:8);
