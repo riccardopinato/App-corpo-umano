@@ -118,7 +118,11 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
-      TodayPage(studyStore: studyStore, openStudy: () => setState(() => tab = 3)),
+      TodayPage(
+        studyStore: studyStore,
+        openStudy: () => setState(() => tab = 3),
+        openAtlas: () => setState(() => tab = 2),
+      ),
       LearnPage(studyStore: studyStore),
       AtlasPage(studyStore: studyStore),
       SmartStudyV2Page(store: studyStore),
@@ -144,7 +148,70 @@ class _MainShellState extends State<MainShell> {
 class TodayPage extends StatelessWidget {
   final StudyProgressStore studyStore;
   final VoidCallback openStudy;
-  const TodayPage({super.key, required this.studyStore, required this.openStudy});
+  final VoidCallback? openAtlas;
+  const TodayPage({
+    super.key,
+    required this.studyStore,
+    required this.openStudy,
+    this.openAtlas,
+  });
+
+  // Entry-page palette only; the atlas, study and other routes stay unchanged.
+  static const _paper = Color(0xFFF7F2E8);
+  static const _ink = Color(0xFF173047);
+  static const _rule = Color(0xFFD8CCB8);
+  static const _soft = Color(0xFFECE4D5);
+
+  void _explore(BuildContext context) {
+    final callback = openAtlas;
+    if (callback != null) {
+      callback();
+    } else {
+      Navigator.push(context, MaterialPageRoute(
+        builder: (_) => AtlasPage(studyStore: studyStore),
+      ));
+    }
+  }
+
+  void _quiz(BuildContext context) {
+    if (!studyStore.initialized) return;
+    final questions = studyQuestionBank.toList()..shuffle(Random());
+    Navigator.push(context, MaterialPageRoute(
+      builder: (_) => StudyQuizSession(
+        store: studyStore,
+        questions: questions.take(10).toList(),
+        title: 'Quiz rapido',
+      ),
+    ));
+  }
+
+  Widget _entryAction({
+    required IconData icon,
+    required String title,
+    String? subtitle,
+    required VoidCallback? onTap,
+  }) {
+    return Material(
+      color: const Color(0xFFFFFCF6),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: _rule),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        minTileHeight: 64,
+        enabled: onTap != null,
+        leading: Icon(icon, color: onTap == null ? Colors.grey : _ink),
+        title: Text(title, style: const TextStyle(
+          color: _ink, fontWeight: FontWeight.w700,
+        )),
+        subtitle: subtitle == null ? null : Text(subtitle, style: const TextStyle(color: _ink)),
+        trailing: const Icon(Icons.chevron_right, color: _ink),
+        onTap: onTap,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final answered = studyStore.totalAnswers;
@@ -156,48 +223,174 @@ class TodayPage extends StatelessWidget {
         : 'Caricamento dei progressi…';
     final acc = answered == 0 ? '—' : (correct * 100 ~/ answered).toString() + '%';
     return Scaffold(
-      appBar: AppBar(title: const Text('Oggi')),
+      backgroundColor: _paper,
+      appBar: AppBar(
+        backgroundColor: _paper,
+        foregroundColor: _ink,
+        title: const Text('Oggi', style: TextStyle(
+          color: _ink, fontWeight: FontWeight.w700,
+        )),
+      ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(18,4,18,32),
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
         children: [
           Container(
-            padding: const EdgeInsets.all(22),
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors:[Color(0xFF6250E6),Color(0xFF8C7CF3)]),
-              borderRadius: BorderRadius.circular(32),
+              color: const Color(0xFFFFFCF6),
+              border: Border.all(color: _rule),
+              borderRadius: BorderRadius.circular(18),
             ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-              const Text('Continua a conoscere il corpo umano',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.w900)),
-              const SizedBox(height:14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('ATLANTE • STUDIO • RIPASSO', style: TextStyle(
+                  color: _ink, fontSize: 11,
+                  fontWeight: FontWeight.w700, letterSpacing: 1.3,
+                )),
+                const SizedBox(height: 10),
+                const Text('Corpo Umano', style: TextStyle(
+                  fontFamily: 'serif', color: _ink, fontSize: 37,
+                  height: 1.1, fontWeight: FontWeight.w600,
+                )),
+                const SizedBox(height: 8),
+                const Text('Esplora anatomia, tessuti e cellule.',
+                  style: TextStyle(color: _ink, fontSize: 16, height: 1.35)),
+                const SizedBox(height: 16),
+                // Original abstract symbols, not an anatomical illustration
+                // or an asserted microscope scale.
+                const ExcludeSemantics(child: Row(children: [
+                  Icon(Icons.accessibility_new, size: 44, color: _ink),
+                  Expanded(child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 14),
+                    child: Divider(color: _rule),
+                  )),
+                  CircleAvatar(
+                    radius: 25, backgroundColor: _soft,
+                    child: Icon(Icons.biotech, size: 31, color: _ink),
+                  ),
+                ])),
+                const SizedBox(height: 18),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _ink,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(52),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () => _explore(context),
+                  icon: const Icon(Icons.menu_book_outlined),
+                  label: const Text('Esplora atlante'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: _soft, border: Border.all(color: _rule),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Continua lo studio', style: TextStyle(
+                color: _ink, fontSize: 20, fontWeight: FontWeight.w700,
+              )),
+              const SizedBox(height: 10),
               LinearProgressIndicator(
-                value:ready ? studyStore.dailyProgress : null,
-                minHeight:11,
-                backgroundColor:Colors.white24,
-                semanticsLabel:'Progresso giornaliero',
-                semanticsValue:ready ? '${(studyStore.dailyProgress*100).round()}%' : null,
+                value: ready ? studyStore.dailyProgress : null,
+                minHeight: 8,
+                color: _ink,
+                backgroundColor: Colors.white70,
+                semanticsLabel: 'Progresso giornaliero',
+                semanticsValue: ready ? '${(studyStore.dailyProgress * 100).round()}%' : null,
               ),
-              const SizedBox(height:10),
-              Text(goalLabel,style:const TextStyle(color:Colors.white)),
-              if(ready && completed)
-                const Text('Obiettivo raggiunto!',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w700)),
+              const SizedBox(height: 8),
+              Text(goalLabel, style: const TextStyle(color: _ink)),
+              if (ready && completed)
+                const Text('Obiettivo raggiunto!', style: TextStyle(
+                  color: _ink, fontWeight: FontWeight.w700,
+                )),
+              const SizedBox(height: 6),
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: _ink),
+                onPressed: openStudy,
+                child: const Text('Continua'),
+              ),
             ]),
           ),
-          const SizedBox(height:18),
-          ActionCard(emoji:'⚡',title:'Inizia a studiare',subtitle:'Quiz rapido, ripasso e progressi',onTap:openStudy),
-          const SizedBox(height:10),
-          ActionCard(emoji:'🫀',title:'Fisiologia interattiva',subtitle:'9 processi spiegati passo-passo',onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const PhysiologyPage()))),
-          const SizedBox(height:10),
-          ActionCard(emoji:'🎮',title:'Anatomy Games',subtitle:'Riconoscimento anatomico e sfide',onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const GamesHubPage()))),
-          const SizedBox(height:24),
-          const Text('In numeri',style:TextStyle(fontSize:22,fontWeight:FontWeight.w900)),
-          const SizedBox(height:10),
-          Row(children:[
-            Expanded(child:Metric(value:answered.toString(),label:'Risposte',emoji:'🧠')),
-            const SizedBox(width:8),
-            Expanded(child:Metric(value:acc,label:'Precisione',emoji:'🎯')),
-            const SizedBox(width:8),
-            const Expanded(child:Metric(value:'206',label:'Ossa',emoji:'🦴')),
-          ]),
+          const SizedBox(height: 18),
+          const Text('Ripassa', style: TextStyle(
+            fontFamily: 'serif', color: _ink, fontSize: 24,
+            fontWeight: FontWeight.w600,
+          )),
+          const SizedBox(height: 10),
+          _entryAction(
+            icon: Icons.quiz_outlined,
+            title: 'Quiz',
+            subtitle: '10 domande miste',
+            onTap: ready ? () => _quiz(context) : null,
+          ),
+          const SizedBox(height: 8),
+          _entryAction(
+            icon: Icons.style_outlined,
+            title: 'Flashcard',
+            subtitle: 'Ripassa errori e domande non ancora viste',
+            onTap: ready ? () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => SmartFlashcardsPage(store: studyStore),
+            )) : null,
+          ),
+          const SizedBox(height: 18),
+          const Text('Approfondisci', style: TextStyle(
+            fontFamily: 'serif', color: _ink, fontSize: 24,
+            fontWeight: FontWeight.w600,
+          )),
+          const SizedBox(height: 10),
+          _entryAction(
+            icon: Icons.favorite_border,
+            title: 'Fisiologia interattiva',
+            subtitle: '9 processi spiegati passo-passo',
+            onTap: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => const PhysiologyPage(),
+            )),
+          ),
+          const SizedBox(height: 8),
+          _entryAction(
+            icon: Icons.extension_outlined,
+            title: 'Anatomy Games',
+            subtitle: 'Riconoscimento anatomico e sfide',
+            onTap: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => const GamesHubPage(),
+            )),
+          ),
+          const SizedBox(height: 24),
+          const Text('In numeri', style: TextStyle(
+            fontFamily: 'serif', color: _ink, fontSize: 24,
+            fontWeight: FontWeight.w600,
+          )),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (value, label) in [
+                (answered.toString(), 'Risposte'), (acc, 'Precisione'), ('206', 'Ossa'),
+              ])
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFCF6),
+                    border: Border.all(color: _rule),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text('$value · $label', style: const TextStyle(
+                    color: _ink, fontWeight: FontWeight.w600,
+                  )),
+                ),
+            ],
+          ),
         ],
       ),
     );

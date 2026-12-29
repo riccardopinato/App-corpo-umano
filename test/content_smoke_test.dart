@@ -317,6 +317,41 @@ void main() {
     expect(store.atlasMasteryFor('Testa'), 75);
     expect(store.atlasErrorNames.first, 'Cranio');
   });
+  testWidgets('Editorial home preserves entry actions and real study routes', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final store = StudyProgressStore()..initialized = true;
+    addTearDown(store.dispose);
+    var atlas = 0;
+    var study = 0;
+    await tester.pumpWidget(MaterialApp(home: TodayPage(
+      studyStore: store,
+      openAtlas: () => atlas++,
+      openStudy: () => study++,
+    )));
+    expect(find.text('Corpo Umano'), findsOneWidget);
+    await tester.tap(find.text('Esplora atlante'));
+    expect(atlas, 1);
+    await tester.scrollUntilVisible(find.text('Continua'), 120);
+    await tester.tap(find.text('Continua'));
+    expect(study, 1);
+    await tester.scrollUntilVisible(find.text('Quiz'), 120);
+    await tester.tap(find.text('Quiz'));
+    await tester.pumpAndSettle();
+    expect(find.byType(StudyQuizSession), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Flashcard'), 120);
+    expect(find.text('Ripassa errori e domande non ancora viste'), findsOneWidget);
+    await tester.tap(find.text('Flashcard'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SmartFlashcardsPage), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Home shows only actual daily progress and completion', (tester) async {
     final store=StudyProgressStore()..initialized=true;
     final now=DateTime.now();
